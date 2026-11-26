@@ -12,7 +12,7 @@ export const SUPPORT_RESPONSE_FORMAT = {
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: { type: 'string', enum: ['search', 'ask', 'answer', 'redirect', 'follow_up'] },
+        action: { type: 'string', enum: ['search', 'ask', 'reply', 'answer', 'redirect', 'follow_up'] },
         query: {
           type: ['string', 'null'],
           description: 'One short English documentation search. Include the relevant product, platform, and task or exact method name. Null for other decisions.',
@@ -81,6 +81,7 @@ export function matchDocumentation(raw: string, code = ''): DocumentationResult 
 export type SupportDecision =
   | { action: 'search'; query: string; code?: string; newIssue?: boolean }
   | { action: 'ask' | 'redirect' | 'follow_up'; text: string; caseDetails?: string }
+  | { action: 'reply'; text: string }
   | { action: 'answer'; text: string; references: number[] };
 
 export function readSupportDecision(text: string): SupportDecision | undefined {
@@ -103,6 +104,7 @@ export function readSupportDecision(text: string): SupportDecision | undefined {
       && value.references.length > 0 && value.references.length <= 3 && value.references.every(Number.isSafeInteger)) {
       return { action: 'answer', text: spoken, references: value.references };
     }
+    if (value.action === 'reply') return { action: 'reply', text: spoken };
     if (value.action === 'ask') {
       return { action: 'ask', text: spoken, caseDetails: typeof value.caseDetails === 'string' ? value.caseDetails : undefined };
     }

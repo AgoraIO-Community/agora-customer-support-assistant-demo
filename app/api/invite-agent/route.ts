@@ -67,7 +67,6 @@ export async function POST(request: NextRequest) {
       instructions: getScenarioPrompt(scenario.id),
       greeting: scenario.greeting,
       failureMessage: 'Please wait a moment.',
-      maxHistory: 50,
       // VAD controls how the agent detects the start and end of a user's turn.
       turnDetection: {
         config: {
@@ -118,7 +117,7 @@ export async function POST(request: NextRequest) {
           model: RUNTIME_PROFILE.reasoning.model,
           greetingMessage: scenario.greeting,
           failureMessage: 'Please wait a moment.',
-          maxHistory: 15,
+          maxHistory: 50,
           params: {
             max_tokens: 650,
             response_format: SUPPORT_RESPONSE_FORMAT,

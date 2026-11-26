@@ -39,6 +39,7 @@ async function main() {
       const actual = captured as unknown as Agent;
       assert.equal(actual.advancedFeatures?.enable_rtm, true);
       assert.equal(actual.llm?.tools, undefined);
+      assert.equal(actual.llm?.max_history, 50);
       assert.deepEqual(actual.tts?.skip_patterns, [5]);
       assert.deepEqual((sessionOptions as { remoteUids: string[] }).remoteUids, ['voice-user']);
       assert.equal(actual.instructions, getScenarioPrompt(config.id));

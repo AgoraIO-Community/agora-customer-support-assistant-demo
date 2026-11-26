@@ -68,4 +68,8 @@ assert.deepEqual(matchDocumentation(mcp([sdkGuide])), {
 });
 
 assert.equal(readSupportDecision('{"action":"ask","text":"Please tell me what happened."}')?.action, 'ask');
+assert.deepEqual(readSupportDecision('{"action":"reply","text":"Yes. The other users cannot see your shared screen.","references":[]}'), {
+  action: 'reply',
+  text: 'Yes. The other users cannot see your shared screen.',
+});
 assert.equal(readSupportDecision('{"action":"answer","text":"An uncited product claim.","references":[]}'), undefined);

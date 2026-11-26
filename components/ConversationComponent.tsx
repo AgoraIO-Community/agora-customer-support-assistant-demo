@@ -327,7 +327,7 @@ export default function ConversationComponent({
 
         const completedTurns = new Set<string>();
         let latestUserMessageId = '';
-        let round: { query?: string; status?: DocumentationResult['status']; requestedSearch?: boolean; done?: boolean } | undefined;
+        let round: { query?: string; status?: DocumentationResult['status']; refined?: boolean; done?: boolean } | undefined;
         let unsuccessfulQueries: string[] = [];
         let nextReference = 1;
         const documents = new Map<number, SupportDocument>();
@@ -357,8 +357,9 @@ export default function ConversationComponent({
         });
         async function lookUpDocumentation(query: { query: string; code?: string }) {
           const currentRound = round;
-          if (!currentRound || currentRound.query || currentRound.done) return;
+          if (!currentRound || currentRound.done) return;
           currentRound.query = query.query;
+          currentRound.status = undefined;
           let result: DocumentationResult = { status: 'unavailable' };
           const controller = new AbortController();
           lookupController = controller;
@@ -388,7 +389,7 @@ export default function ConversationComponent({
             return { reference, title: document.title, section: document.section, excerpt: document.excerpt };
           }) : [];
           try {
-            await think({ ...query, status: result.status, sources });
+            await think({ ...query, status: result.status, sources, canRefine: !currentRound.refined });
           } catch {
             if (!cancelled && round === currentRound && !currentRound.done) {
               finishRound();
@@ -462,26 +463,25 @@ export default function ConversationComponent({
                 continue;
               }
               if (!round.status) {
-                if (!round.query && decision.action === 'search') {
+                if (round.query) continue;
+                if (decision.action === 'search') {
                   if (decision.newIssue) {
                     unsuccessfulQueries = [];
                     documents.clear();
                   }
                   void lookUpDocumentation({ query: decision.query, code: decision.code });
-                } else if (!round.query && !round.requestedSearch) {
-                  const currentRound = round;
-                  currentRound.requestedSearch = true;
-                  void think({ status: 'search_required' }).catch(() => {
-                    if (cancelled || round !== currentRound || currentRound.done) return;
-                    finishRound();
-                    void speak('I could not start the documentation search. Please try again.').catch(() => {});
-                  });
-                } else if (!round.query) {
+                } else {
                   finishRound();
-                  void speak(decision.action === 'ask' || decision.action === 'redirect'
-                    ? decision.text
-                    : 'What Agora product or error would you like me to look up?').catch(() => {});
+                  void speak(decision.action === 'answer'
+                    ? 'Could you clarify what you would like me to check?'
+                    : decision.text).catch(() => {});
                 }
+                continue;
+              }
+              if (decision.action === 'search' && !round.refined
+                && decision.query.toLowerCase() !== round.query?.toLowerCase()) {
+                round.refined = true;
+                void lookUpDocumentation({ query: decision.query, code: decision.code });
                 continue;
               }
               finishRound();
