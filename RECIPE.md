@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-Get help with product or service questions, troubleshooting, returns and order concerns. The assistant follows the caller's question without assuming a particular brand or product. This first version is conversation-only. No business data lookup, external tools, database, record writes, saved results, or cross-session business history are available. Keep user-provided details only in the current conversation. Never claim an order, appointment, registration, feedback submission, callback, payment, shipment or other external action was created, saved or completed. Offer a verbal summary and explain the appropriate human next step instead. Do not request passwords, verification codes, payment details or unnecessary personal identifiers.
+Get help with product or service questions, troubleshooting, returns and order concerns. The assistant follows the caller's question without assuming a particular brand or product. The assistant can record a simulated case and follow-up window after the caller confirms by voice. Saved cases can be retrieved and rescheduled by number in the same browser. Use sample details. Real orders, callbacks, payments, shipments and account changes require the provider’s official support channels.
 
 ## 2. Try the Demo
 
@@ -14,11 +14,11 @@ Run the app using [local setup](README.md#run-it). Choose `Start customer suppor
 - My order says delivered, but I have not received it.
 - I have a question about a charge on my subscription.
 
-Ask for a verbal recap before ending. Only the current page retains the transcript and session diagnostics; no business record is created.
+If a problem still needs follow-up, say “schedule a follow-up,” then “confirm” after the readback. Say “check case” followed by all six digits in a later conversation. Say “reschedule” after finding a case, or use the calendar link on its receipt.
 
 ## 3. Architecture & Tech Stack
 
-The browser uses Agora RTC for audio and RTM for transcript and Agent events. Next.js only signs credentials and starts/stops the managed Agent. No business session, data API, local file store or persistent application database is required. Native Node.js, Docker and a Next.js-compatible serverless deployment use the same conversation flow. Actual hosted voice acceptance remains a separate check.
+The browser uses Agora RTC for audio and RTM for transcript, Agent events and direct speech. The browser processes finalized voice turns for simulated support cases. Next.js provides a stateless receipt route, and localStorage preserves the result in this browser.
 
 Next.js 16, React 19, TypeScript, agora-agents, Agora RTC/RTM and the adopted agent-ui components provide the existing voice lifecycle.
 

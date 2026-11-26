@@ -28,7 +28,7 @@ Use English for repository content, including documentation, code comments, UI c
 
 Provide general customer support for product or service questions, troubleshooting, missing or damaged items, returns, refunds, warranty, delivery, billing and account concerns. Do not preselect a brand or product; follow the caller's actual question and distinguish general guidance from company-specific facts.
 
-This first version is conversation-only. No business data lookup, external tools, database, record writes, saved results, or cross-session business history are available. Keep user-provided details only in the current conversation. Never claim an order, appointment, registration, feedback submission, callback, payment, shipment or other external action was created, saved or completed. Offer a verbal summary and explain the appropriate human next step instead. Do not request passwords, verification codes, payment details or unnecessary personal identifiers.
+The assistant can record a simulated case and follow-up window after the caller confirms by voice. Saved cases can be retrieved and rescheduled by number in the same browser. Use sample details. Real orders, callbacks, payments, shipments and account changes require the provider’s official support channels.
 
 ## Start here
 
@@ -44,7 +44,7 @@ Use Node.js 24 from .nvmrc and pnpm 9.15.9. Install with pnpm install --frozen-l
 - Remap the toolkit local uid=0 sentinel; keep interrupted turns. Preserve deliberate transcript history reading and restore following across hide/show only when it was previously active.
 - lib/agent-config.ts owns instructions and greeting; lib/prompt-context.ts owns concise conversation rules and business-local date/calendar context where present. lib/runtime-profile.ts owns non-secret provider defaults.
 - lib/scenario-knowledge.ts supplies static public prompt reference; it is not a live customer, stock or booking service.
-- Keep startup independent of business state. No business tools, saved results or persistent customer/learner history are available. Business API routes are not provided.
+- Keep startup independent of browser case storage. The same-origin /api/support/cases route validates simulated receipts. The browser stores case records and no full transcripts in localStorage.
 - NEXT_PUBLIC_AGORA_APP_ID is public and required at build/runtime. Keep NEXT_AGORA_APP_CERTIFICATE and optional vendor keys server-only. Never log, commit or screenshot credentials.
 - Sample token/start/stop endpoints are not production login or abuse controls. Provider retention is external to this source. Keep missing measurements unknown and Inspector outcomes manual.
 - Keep Inspector, Build, adopted UIkit source, source licenses and Docker support.
@@ -53,7 +53,7 @@ Use Node.js 24 from .nvmrc and pnpm 9.15.9. Install with pnpm install --frozen-l
 
 Keep `lib/agent-config.ts` as the prompt entry point. Use `lib/scenario-knowledge.ts` for public scenario material and `lib/prompt-context.ts` for concise conversation rules and business-local date/calendar context. Keep the source classification visible in the prompt: configured fictional business facts and static public references are not live customer records.
 
-Answer supported questions and continue useful advice after identifying one unavailable action. Preserve one-question turns, corrected details, honest uncertainty and the conversation-only boundary. Do not reactivate retired business fixtures or tools while changing a prompt. Keep README and architecture aligned with behavior changes; run `pnpm run verify` and report real-model/voice acceptance separately.
+Answer supported questions and continue useful advice after identifying one unavailable action. Preserve one-question turns, corrected details, honest uncertainty and the simulated case boundary. Do not reactivate retired business fixtures or tools while changing a prompt. Keep README and architecture aligned with behavior changes; run `pnpm run verify` and report real-model/voice acceptance separately.
 
 ## Public presentation ownership
 
@@ -95,7 +95,7 @@ Local implementation does not authorize a commit. A commit does not authorize a 
 
 ## Usage FAQ contract
 
-Keep FAQ in the upper-right header beside Inspector. Place Build Now beside the start action, in the active voice dock and beside Start again after the session. `components/ScenarioFaq.tsx` and `styles/faq.css` follow the Voice Shopping drawer pattern: closed on entry, right-side on desktop, full-width on mobile, internally scrollable, and keyboard accessible. Opening FAQ must not start a session or request microphone access. Keep answers consistent with this scenario’s conversation-only scope. Preserve the coach Phrasebook where present.
+Keep FAQ in the upper-right header beside Inspector. Place Build Now beside the start action, in the active voice dock and beside Start again after the session. `components/ScenarioFaq.tsx` and `styles/faq.css` follow the Voice Shopping drawer pattern: closed on entry, right-side on desktop, full-width on mobile, internally scrollable, and keyboard accessible. Opening FAQ must not start a session or request microphone access. Keep answers consistent with this scenario’s browser-only, simulated case scope. Preserve the coach Phrasebook where present.
 
 ## Typography
 
@@ -106,6 +106,16 @@ Use the installed Helvetica Neue/sans-serif fallback and keep the shared font to
 LandingPage owns the ten-minute browser deadline and reuses the guarded stop flow. Preserve wall-time checks on focus/visibility, five-second stop retries, cleanup, transcript retention and reset on restart. A failed stop must keep the session open with retry feedback. This is not a server-side usage cap.
 
 The header countdown sits immediately before connection status in 12px muted text. Highlight the last minute with light gray (#D4D4D8); announce only the final-minute and expiry notices to screen readers.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
 
 ## npm scaffold releases
 

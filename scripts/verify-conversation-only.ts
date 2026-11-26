@@ -2,15 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Agent } from 'agora-agents';
 import { NextRequest } from 'next/server';
-import { getScenarioTools } from '../lib/agent-tools';
 import { getScenarioConfig, getScenarioPrompt } from '../lib/agent-config';
 import { getScenarioPresentation } from '../lib/presentation';
 
 async function main() {
   const config = getScenarioConfig();
   assert.equal(getScenarioPresentation().id, config.id);
-  assert.deepEqual(getScenarioTools(), []);
-  assert.match(getScenarioPrompt(), /conversation-only|No external tools/);
+  assert.match(getScenarioPrompt(), /Application documentation result/);
   const landing = fs.readFileSync('components/LandingPage.tsx', 'utf8');
   assert.doesNotMatch(landing, /api\/scenarios|shopping_session_id|event_session_id|followUpApi|useShopping|useFollowUps/);
 
@@ -40,8 +38,8 @@ async function main() {
       assert.equal(result.agent_id, 'conversation-only-agent');
       const actual = captured as unknown as Agent;
       assert.equal(actual.advancedFeatures?.enable_rtm, true);
-      assert.equal(actual.advancedFeatures?.enable_tools, false);
-      assert.deepEqual(actual.llm?.tools ?? [], []);
+      assert.equal(actual.llm?.tools, undefined);
+      assert.deepEqual(actual.tts?.skip_patterns, [5]);
       assert.deepEqual((sessionOptions as { remoteUids: string[] }).remoteUids, ['voice-user']);
       assert.equal(actual.instructions, getScenarioPrompt(config.id));
     }
@@ -51,6 +49,6 @@ async function main() {
     if (originalOrigin === undefined) delete process.env.TOP_TEN_SCENARIO_TOOL_BASE_URL;
     else process.env.TOP_TEN_SCENARIO_TOOL_BASE_URL = originalOrigin;
   }
-  console.log('Conversation-only startup, disabled tools and business-free page passed: ' + config.id);
+  console.log('Voice startup with read-only Agora Docs MCP passed: ' + config.id);
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

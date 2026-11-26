@@ -12,7 +12,7 @@ import { ClientStartRequest, AgentResponse } from '@/types/conversation';
 import { DEFAULT_AGENT_UID, TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
 import { RUNTIME_PROFILE } from '@/lib/runtime-profile';
 import { getScenarioConfig, getScenarioPrompt } from '@/lib/agent-config';
-import { getScenarioTools } from '@/lib/agent-tools';
+import { SUPPORT_RESPONSE_FORMAT } from '@/lib/support-documentation';
 
 // agentUid identifies the AI in the RTC channel and shares its default with the client.
 const agentUid = String(DEFAULT_AGENT_UID);
@@ -47,7 +47,6 @@ export async function POST(request: NextRequest) {
     // AgoraClient authenticates API calls to the Agora Conversational AI service.
     // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
     const scenario = getScenarioConfig();
-    const scenarioTools = getScenarioTools();
     // The explicit builder avoids the SDK 2.14 / agora-token 2.0.7
     // positional-argument mismatch that otherwise creates a one-second token.
     const token = ConvoAITokenBuilder.buildToken(
@@ -89,8 +88,7 @@ export async function POST(request: NextRequest) {
         },
       },
       // RTM is required for transcript events in the browser client.
-      // This first version never enables business tools.
-      advancedFeatures: { enable_rtm: true, enable_tools: false },
+      advancedFeatures: { enable_rtm: true },
       // Required for browser RTM events:
       // - data_channel: 'rtm' enables RTM delivery path for state/metrics/errors
       // - enable_error_message emits AGENT_ERROR payloads
@@ -121,9 +119,9 @@ export async function POST(request: NextRequest) {
           greetingMessage: scenario.greeting,
           failureMessage: 'Please wait a moment.',
           maxHistory: 15,
-          tools: scenarioTools.length > 0 ? scenarioTools : undefined,
           params: {
-            max_tokens: 1024,
+            max_tokens: 650,
+            response_format: SUPPORT_RESPONSE_FORMAT,
             temperature: 0.7,
             top_p: 0.95,
           },
@@ -145,6 +143,7 @@ export async function POST(request: NextRequest) {
         new MiniMaxTTS({
           model: RUNTIME_PROFILE.synthesis.model,
           voiceId: RUNTIME_PROFILE.synthesis.voice,
+          skipPatterns: [5],
         }),
         // BYOK — ElevenLabs (set NEXT_ELEVENLABS_API_KEY; optional NEXT_ELEVENLABS_VOICE_ID)
         // new (await import('agora-agents')).ElevenLabsTTS({

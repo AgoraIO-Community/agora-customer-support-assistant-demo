@@ -106,7 +106,7 @@ The maintained Community demo uses GitHub Actions for production deployment afte
 1. **Start a conversation:** Choose **Start customer support** and allow microphone access.
 2. **Describe the issue:** Explain the product or service problem and what you have already tried.
 3. **Work through it:** Discuss one useful check or next step at a time.
-4. **Take a recap:** Ask for a summary to use when contacting the seller or support team.
+4. **Save a demo case:** Say “schedule a follow-up,” then “confirm” after the readback. Later, in the same browser, say “check case” followed by all six digits. To change the window, say “reschedule” after lookup. The receipt has an **Add to Google Calendar** link.
 
 ### Architecture
 

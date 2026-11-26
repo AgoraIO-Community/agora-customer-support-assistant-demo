@@ -286,7 +286,8 @@ async function verifyRealTokenLifetimes() {
     assert(typeof authorization === 'string' && authorization.startsWith('agora token='), 'SDK request must use server-only Agora token auth');
     inspect(path.endsWith('/join') ? 'start-rest' : 'stop-rest', authorization.slice('agora token='.length));
     if (path.endsWith('/join')) {
-      const body = JSON.parse(String(init?.body)) as { properties: { token: string } };
+      const body = JSON.parse(String(init?.body));
+      assert(body.properties.tts.skip_patterns?.includes(5), "Managed TTS serializes citation filtering");
       inspect('agent-rtc-rtm', body.properties.token);
       return Response.json({ agent_id: 'expiry-regression-agent', state: 'RUNNING' });
     }

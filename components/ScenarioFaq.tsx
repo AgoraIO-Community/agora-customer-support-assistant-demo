@@ -19,19 +19,19 @@ const questions = [
   },
   {
     "question": "What should I say?",
-    "answer": "Describe the product or service and the problem. For example: “My wireless headphones will not charge. What safe checks can I try?” Mention what you have already tried, and correct any detail during the conversation."
+    "answer": "For example: “How do I add real-time captions to my existing Web RTC app?” Mention your platform and what you have already set up."
   },
   {
     "question": "What can the assistant help with?",
-    "answer": "Ask general questions about troubleshooting, delivery, damaged items, returns, refunds, warranties, billing or account concerns. Company-specific policies and your account details are not connected; the assistant can explain what to check with the provider."
+    "answer": "Ask what Agora supports, how to integrate a feature, or how to investigate an SDK or API error. The assistant can look up official docs and share links in the conversation."
   },
   {
-    "question": "Can it look up my order or issue a refund?",
-    "answer": "No. This demo cannot access orders or accounts, create a support ticket, issue refunds or arrange a callback. Ask for a verbal summary and use the provider’s official support channel for any account action."
+    "question": "Can it inspect my project or logs?",
+    "answer": "Share the operation, version and error code with sensitive values removed. The assistant can suggest a check and help you save your findings in this browser."
   },
   {
     "question": "Can I change what I said?",
-    "answer": "Yes. Tell the assistant which detail to correct, ask it to repeat or clarify an answer, or request a verbal recap. Details are used within the current conversation; this demo does not save business results or remember them across sessions."
+    "answer": "Yes. Correct any detail by voice. To try follow-up, say “schedule a follow-up,” then “confirm” after the readback. Later, in the same browser, say “check case” and the six-digit number. Say “reschedule” after finding it."
   },
   {
     "question": "What if my microphone does not work?",

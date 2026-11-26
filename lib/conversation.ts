@@ -10,9 +10,10 @@ import type { IMessageListItem } from 'agora-agent-uikit';
 // characters run directly into the next word (e.g. "Hello.World" → "Hello. World").
 export function normalizeTranscriptSpacing(text: string): string {
   return text
-    .replace(/([.!?])([A-Za-z])/g, '$1 $2')
-    .replace(/,([A-Za-z])/g, ', $1')
-    .replace(/\s{2,}/g, ' ')
+    .replace(/\{DOC\|[^{}]*\}|https?:\/\/[^\s<>{}]+|[.!?,](?=[A-Za-z])/gi, part => (
+      part.length === 1 ? part + ' ' : part
+    ))
+    .replace(/[^\S\n]{2,}/g, ' ')
     .trim();
 }
 

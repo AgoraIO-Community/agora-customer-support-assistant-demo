@@ -15,6 +15,12 @@ import {
   AgoraVoiceAI,
   AgoraVoiceAIEvents,
   AgentState,
+  ChatMessagePriority,
+  ThinkThinkingAction,
+  ThinkSpeakingAction,
+  ThinkListeningAction,
+  TurnStatus,
+  MessageType,
   MessageSalStatus,
   TranscriptHelperMode,
   type TranscriptHelperItem,
@@ -37,7 +43,12 @@ import {
 } from './ConversationErrorCard';
 import { ConnectionStatusPanel } from './ConnectionStatusPanel';
 import { QuickstartConversationLayout } from './QuickstartConversationLayout';
+import { SupportCaseReceipts } from './SupportCaseReceipts';
 import { mapSignalState } from '@/lib/agent-signal';
+import { createSupportWorkflow } from '@/lib/support-workflow';
+import {
+  DOC_RESULT_PREFIX, readSupportDecision, type DocumentationResult, type SupportDocument,
+} from '@/lib/support-documentation';
 import {
   appendInspectionEvent,
   normalizeSdkTurn,
@@ -102,6 +113,10 @@ export default function ConversationComponent({
   onTokenWillExpire,
   onEndConversation,
   onBuild,
+  supportCases,
+  supportError,
+  onSupportCase,
+  onSupportError,
   ending = false,
   sessionTimeRemaining = 600,
   startupError,
@@ -113,6 +128,7 @@ export default function ConversationComponent({
   const remoteUsers = useRemoteUsers();
   const [isEnabled, setIsEnabled] = useState(true);
   const [conversationOpen, setConversationOpen] = useState(true);
+  const [caseActivity, setCaseActivity] = useState<{ caseId: string; afterMessageId: string }>();
   const [micPending, setMicPending] = useState(false);
   const [isAgentConnected, setIsAgentConnected] = useState(false);
   const [isConnectionDetailsOpen, setIsConnectionDetailsOpen] = useState(false);
@@ -286,6 +302,8 @@ export default function ConversationComponent({
     if (!isReady || !joinSuccess) return;
 
     let cancelled = false;
+    let supportWorkflow: ReturnType<typeof createSupportWorkflow> | undefined;
+    let lookupController: AbortController | undefined;
 
     (async () => {
       try {
@@ -307,8 +325,187 @@ export default function ConversationComponent({
           return;
         }
 
-        ai.on(AgoraVoiceAIEvents.TRANSCRIPT_UPDATED, (t) => {
-          setRawTranscript([...t]);
+        const completedTurns = new Set<string>();
+        let latestUserMessageId = '';
+        let round: { query?: string; status?: DocumentationResult['status']; requestedSearch?: boolean; done?: boolean } | undefined;
+        let unsuccessfulQueries: string[] = [];
+        let nextReference = 1;
+        const documents = new Map<number, SupportDocument>();
+        const sentReplies = new Map<string, string>();
+        const transcriptCitations = new Map<string, string>();
+        const speechKey = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+        const speak = async (text: string, confirmation = false) => {
+          try {
+            await ai.speak(agentUID, {
+              text,
+              priority: ChatMessagePriority.INTERRUPTED,
+              interruptable: !confirmation,
+            });
+          } catch (error) {
+            if (!cancelled) onSupportError('The assistant could not speak the reply. Please try again.');
+            throw error;
+          }
+        };
+        const finishRound = () => {
+          if (round) round.done = true;
+        };
+        const think = (message: object) => ai.think(agentUID, {
+          text: DOC_RESULT_PREFIX + JSON.stringify(message),
+          onListeningAction: ThinkListeningAction.APPEND,
+          onThinkingAction: ThinkThinkingAction.INTERRUPT,
+          onSpeakingAction: ThinkSpeakingAction.INTERRUPT,
+        });
+        async function lookUpDocumentation(query: { query: string; code?: string }) {
+          const currentRound = round;
+          if (!currentRound || currentRound.query || currentRound.done) return;
+          currentRound.query = query.query;
+          let result: DocumentationResult = { status: 'unavailable' };
+          const controller = new AbortController();
+          lookupController = controller;
+          try {
+            const response = await fetch('/api/support/documentation', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(query),
+              signal: controller.signal,
+            });
+            if (response.ok) result = await response.json() as DocumentationResult;
+          } catch {
+            // The caller receives the unavailable state if the request failed.
+          } finally {
+            if (lookupController === controller) lookupController = undefined;
+          }
+          if (cancelled || controller.signal.aborted || round !== currentRound) return;
+          currentRound.status = result.status;
+          if (result.status === 'unavailable') {
+            finishRound();
+            await speak('The documentation search is temporarily unavailable. Please try again.').catch(() => {});
+            return;
+          }
+          const sources = result.status === 'matched' ? result.documents.map(document => {
+            const reference = nextReference++;
+            documents.set(reference, document);
+            return { reference, title: document.title, section: document.section, excerpt: document.excerpt };
+          }) : [];
+          try {
+            await think({ ...query, status: result.status, sources });
+          } catch {
+            if (!cancelled && round === currentRound && !currentRound.done) {
+              finishRound();
+              await speak('I could not complete the documentation lookup. Please try again.').catch(() => {});
+            }
+          }
+        }
+        supportWorkflow = createSupportWorkflow({
+          storage: () => window.localStorage,
+          speak,
+          saved: (record) => {
+            setCaseActivity({ caseId: record.id, afterMessageId: latestUserMessageId });
+            onSupportCase(record);
+          },
+          error: onSupportError,
+        });
+        ai.on(AgoraVoiceAIEvents.TRANSCRIPT_UPDATED, (transcript) => {
+          setRawTranscript(transcript.flatMap(item => {
+            if (typeof item.text !== 'string' || item.text.startsWith(DOC_RESULT_PREFIX)) return [];
+            if (item.uid !== agentUID) return [item];
+            if (item.text.trimStart().startsWith('{')) return [];
+            const key = item.stream_id + ':' + item.turn_id;
+            const spokenKey = speechKey(item.text);
+            const citation = sentReplies.get(spokenKey);
+            if (citation) {
+              transcriptCitations.set(key, citation);
+              sentReplies.delete(spokenKey);
+            }
+            const references = transcriptCitations.get(key);
+            return [{ ...item, text: [item.text, references].filter(Boolean).join(' ') }];
+          }));
+          if (cancelled || !supportWorkflow) return;
+          for (const item of transcript) {
+            if (typeof item.text !== 'string') continue;
+            const metadata = item.metadata;
+            const user = metadata?.object === MessageType.USER_TRANSCRIPTION;
+            const agent = metadata?.object === MessageType.AGENT_TRANSCRIPTION && item.uid === agentUID;
+            // Text mode marks intermediate ASR chunks END too. Use the source payload.
+            if (user) {
+              if (metadata.final !== true || item.text.startsWith(DOC_RESULT_PREFIX)) continue;
+            } else {
+              if (!agent || metadata.turn_status !== TurnStatus.END) continue;
+            }
+            const key = item.uid + ':' + item.stream_id + ':' + item.turn_id;
+            if (completedTurns.has(key)) continue;
+            completedTurns.add(key);
+            if (user) {
+              lookupController?.abort();
+              lookupController = undefined;
+              round = supportWorkflow.handlesCommand(item.text) ? undefined : {};
+              const uid = item.uid === '0' ? client.uid : item.uid;
+              latestUserMessageId = `${Number(uid) || 0}-${item.turn_id}`;
+              void supportWorkflow.userTurn(item.text);
+            } else {
+              const decision = readSupportDecision(item.text);
+              if (!decision) {
+                supportWorkflow.agentTurn(item.text);
+                if (round && !round.done && item.text.trimStart().startsWith('{')) {
+                  finishRound();
+                  lookupController?.abort();
+                  lookupController = undefined;
+                  void speak('I could not prepare a reply to that. Could you try again?').catch(() => {});
+                }
+                continue;
+              }
+              if (!round || round.done) continue;
+              if (decision.action === 'follow_up' && !round.query) {
+                finishRound();
+                if (decision.caseDetails) supportWorkflow.agentTurn(decision.caseDetails);
+                void supportWorkflow.userTurn('schedule a follow-up');
+                continue;
+              }
+              if (!round.status) {
+                if (!round.query && decision.action === 'search') {
+                  if (decision.newIssue) {
+                    unsuccessfulQueries = [];
+                    documents.clear();
+                  }
+                  void lookUpDocumentation({ query: decision.query, code: decision.code });
+                } else if (!round.query && !round.requestedSearch) {
+                  const currentRound = round;
+                  currentRound.requestedSearch = true;
+                  void think({ status: 'search_required' }).catch(() => {
+                    if (cancelled || round !== currentRound || currentRound.done) return;
+                    finishRound();
+                    void speak('I could not start the documentation search. Please try again.').catch(() => {});
+                  });
+                } else if (!round.query) {
+                  finishRound();
+                  void speak(decision.action === 'ask' || decision.action === 'redirect'
+                    ? decision.text
+                    : 'What Agora product or error would you like me to look up?').catch(() => {});
+                }
+                continue;
+              }
+              finishRound();
+              if (decision.action === 'answer') {
+                const sources = decision.references.map(id => documents.get(id));
+                if (sources.every(source => source !== undefined)) {
+                  unsuccessfulQueries = [];
+                  const citations = sources.map(source => '{DOC|' + source.title.replace(/[{}|]/g, '') + '|' + source.href + '}').join(' ');
+                  sentReplies.set(speechKey(decision.text), citations);
+                  void speak(decision.text).catch(() => { sentReplies.delete(speechKey(decision.text)); });
+                  continue;
+                }
+              }
+              if (round.query) unsuccessfulQueries.push(round.query);
+              if (unsuccessfulQueries.length >= 3) {
+                void supportWorkflow.offerFollowUp(unsuccessfulQueries, decision.action === 'ask' ? decision.caseDetails : undefined);
+                unsuccessfulQueries = [];
+              } else {
+                void speak(decision.action === 'ask'
+                  ? decision.text
+                  : 'What product or action would help narrow down the documentation search?').catch(() => {});
+              }
+            }
+          }
         });
         // Agent state drives the visualizer, independent of RTC audio presence.
         ai.on(AgoraVoiceAIEvents.AGENT_STATE_CHANGED, (_, event) => {
@@ -399,6 +596,8 @@ export default function ConversationComponent({
 
     return () => {
       cancelled = true;
+      lookupController?.abort();
+      supportWorkflow?.stop();
       try {
         const ai = AgoraVoiceAI.getInstance();
         if (ai) {
@@ -679,6 +878,13 @@ export default function ConversationComponent({
 
   useClientEvent(client, 'token-privilege-will-expire', handleTokenWillExpire);
 
+  const visibleCase = caseActivity
+    ? supportCases.find((record) => record.id === caseActivity.caseId)
+    : supportCases[0];
+  const receipt = visibleCase || supportError
+    ? <SupportCaseReceipts records={visibleCase ? [visibleCase] : []} error={supportError} inline />
+    : null;
+
   const handleEndConversation = useCallback(async () => {
     await onEndConversation();
   }, [onEndConversation]);
@@ -721,6 +927,8 @@ export default function ConversationComponent({
             messageList={messageList}
             currentInProgressMessage={currentInProgressMessage}
             agentUID={agentUID}
+            receipt={receipt}
+            receiptAfterMessageId={caseActivity?.afterMessageId}
             state={voiceState}
             hidden={!conversationOpen}
           />

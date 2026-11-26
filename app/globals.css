@@ -961,13 +961,7 @@ button:disabled {
   }
 }
 
-/* Scenario-owned business views share the same theme and page gutters. */
-.demo-business { padding: 0 48px 48px; max-width: 1600px; margin: 0 auto; }
-.demo-business:empty { display: none; }
-.demo-business h2 { font-size: 22px; line-height: 1.4; }
-.demo-business button, .demo-business input, .demo-business select { max-width: 100%; }
 .demo-session-ended { margin-bottom: 32px; }
-@media (max-width: 800px) { .demo-business { padding: 0 20px 32px; } }
 
 @media (max-width: 480px) {
   .demo-header {
@@ -980,4 +974,43 @@ button:disabled {
     margin-left: auto;
     gap: 4px;
   }
+}
+
+.support-receipts { display: grid; gap: 12px; max-width: 540px; margin-block-start: 24px; }
+.demo-conversation .support-receipts { margin-block-start: 0; }
+.support-receipts h2 { font-size: 14px; line-height: 1.5; font-weight: 500; color: var(--muted-foreground); }
+.support-receipts h2, .support-receipt h3, .support-receipt p, .support-receipt dl, .support-receipt dd { margin: 0; }
+.support-receipt {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 12px;
+  padding: 16px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.support-receipt header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; }
+.support-receipt h3 { font-size: 17px; font-weight: 650; }
+.support-receipt header span, .support-receipt dt { font-size: 13px; color: var(--muted-foreground); }
+.support-receipt p, .support-receipt dd { overflow-wrap: anywhere; }
+.support-receipt a { justify-self: start; }
+
+.support-answer-steps {
+  display: grid;
+  gap: 8px;
+  list-style: decimal;
+  padding-inline-start: 1.5em;
+  margin-block-start: 8px;
+}
+.support-document-links {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 12px;
+  overflow-wrap: anywhere;
+}
+.support-document-links a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

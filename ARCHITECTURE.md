@@ -2,7 +2,7 @@
 
 ## Components
 
-The browser uses Agora RTC for audio and RTM for transcript and Agent events. Next.js only signs credentials and starts/stops the managed Agent. No business session, data API, local file store or persistent application database is required. Native Node.js, Docker and a Next.js-compatible serverless deployment use the same conversation flow. Actual hosted voice acceptance remains a separate check.
+The browser uses Agora RTC for audio and RTM for transcript, Agent events and direct speech. The browser processes finalized voice turns for simulated support cases. Next.js provides a stateless receipt route, and localStorage preserves the result in this browser.
 
 ## Session time limit
 
@@ -20,11 +20,11 @@ Scenario instructions and general support guidance are bundled with the app. No 
 
 ## Ownership and invariants
 
-LandingPage owns bootstrap and RTM. ConversationComponent owns RTC/toolkit subscriptions and uses the StrictMode guard. Preserve local-user UID normalization and interrupted turns. Token, invite and stop routes own privileged operations. lib/agent-tools.ts always returns an empty list.
+LandingPage owns bootstrap and RTM. ConversationComponent owns RTC/toolkit subscriptions and uses the StrictMode guard. Preserve local-user UID normalization and interrupted turns. Token, invite and stop routes own privileged operations. The Agent supplies English search terms from the conversation. The browser relays them to the same-origin documentation route, which queries Agora Docs MCP. Each support turn starts with a documentation search. The Agent receives numbered excerpts and chooses the ones that support its answer. A round without a usable answer triggers one clarifying question. After three such rounds on the same problem, the browser proposes a simulated case and waits for confirmation. Lookup failures do not consume a round. The transcript resolves references to retrieved links.
 
 ## Deployment
 
-The browser uses Agora RTC for audio and RTM for transcript and Agent events. Next.js only signs credentials and starts/stops the managed Agent. No business session, data API, local file store or persistent application database is required. Native Node.js, Docker and a Next.js-compatible serverless deployment use the same conversation flow. Actual hosted voice acceptance remains a separate check.
+The browser uses Agora RTC for audio and RTM for transcript, Agent events and direct speech. The browser processes finalized voice turns for simulated support cases. Next.js provides a stateless receipt route, and localStorage preserves the result in this browser.
 
 Supply NEXT_PUBLIC_AGORA_APP_ID at build and runtime and keep NEXT_AGORA_APP_CERTIFICATE server-only. No persistent volume is required. Synthetic verification does not prove real speech or hosted reachability.
 
@@ -46,7 +46,7 @@ For returns, refunds, warranty and compatibility, explain general steps and inte
 
 For order, delivery, billing and account concerns, help interpret the status or message the caller reports and explain the relevant official next step. Do not claim a lookup or collect identifiers for one.
 
-Honor a request for human support and offer a verbal recap of the issue, relevant details, checks and results, unresolved question and next step. No live transfer or support submission is available.
+Honor a request for human support and offer a verbal recap of the issue, relevant details, checks and results, unresolved question and next step. Offer the browser’s simulated follow-up when more attention is needed. For a live transfer or real submission, direct the caller to the provider.
 
 ### Reference material and date context
 
@@ -56,7 +56,7 @@ General support guidance, explicitly separate from product manuals, company poli
 
 ### Capability boundary
 
-No order, account, warranty, payment or shipment records are connected. Do not infer eligibility or promise a refund, repair price, warranty period, replacement or delivery. Never recommend unsafe checks, opening powered equipment, bypassing safety features, undocumented resets or deleting account data. Do not collect credentials, verification codes, payment details or unnecessary personal identifiers. Do not create a ticket, return, refund, shipment, account change, callback or live transfer. Keep general guidance and caller-reported information distinct from confirmed company facts.
+No order, account, warranty, payment or shipment records are connected. Do not infer eligibility or promise a refund, repair price, warranty period, replacement or delivery. Never recommend unsafe checks, opening powered equipment, bypassing safety features, undocumented resets or deleting account data. Do not collect credentials, verification codes, payment details or unnecessary personal identifiers. Simulated cases stay in the caller’s browser. Real returns, refunds, shipments, account changes, callbacks and live transfers require the provider. Keep general guidance and caller-reported information distinct from confirmed company facts.
 
 ## Token lifetime compatibility
 

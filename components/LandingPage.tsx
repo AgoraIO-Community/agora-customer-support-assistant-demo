@@ -12,6 +12,8 @@ import { ScenarioInspector } from './ScenarioInspector';
 import { DeveloperGuide } from './DeveloperGuide';
 import { ConversationPanel } from './agent-ui/conversation-panel';
 import { Button } from './ui/button';
+import { SupportCaseReceipts } from './SupportCaseReceipts';
+import { readSupportCases, SUPPORT_STORAGE_KEY, type SupportCase } from '@/lib/support-cases';
 
 import { useState, useRef, Suspense, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
@@ -90,6 +92,27 @@ export default function LandingPage() {
   const [sessionTimeRemaining, setSessionTimeRemaining] = useState(SESSION_LIMIT_MS / 1000);
   const [ending, setEnding] = useState(false);
   const stopInFlight = useRef(false);
+  const [supportCases, setSupportCases] = useState<SupportCase[]>([]);
+  const [supportError, setSupportError] = useState<string | null>(null);
+  const refreshSupportCases = useCallback(() => {
+    try {
+      setSupportCases(readSupportCases(window.localStorage));
+      setSupportError(null);
+    } catch {
+      setSupportError('Saved demo cases could not be loaded in this browser.');
+    }
+  }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(refreshSupportCases, 0);
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === SUPPORT_STORAGE_KEY || event.key === null) refreshSupportCases();
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [refreshSupportCases]);
 
   // Preload heavy modules on mount so they're already cached when the user
   // clicks "Try it Now" — eliminates the ~1.8s dynamic-import delay.
@@ -280,12 +303,15 @@ export default function LandingPage() {
   return (
     <ScenarioShell ui={ui} active={showConversation} loading={isLoading} error={error} disabled={false} onStart={handleStartConversation} endedByTimeout={endedByTimeout}
       onBuild={openBuild} buildOpen={buildOpen} onBuildOpenChange={setBuildOpen} onCloseBuildAutoFocus={restoreBuildFocus}
+      receipts={supportCases.length || supportError ? <SupportCaseReceipts records={supportCases} error={supportError} /> : null}
     >
       {agentJoinError && <p role="alert">The assistant could not connect. End this session and try again.</p>}
       {error && <p className="demo-workspace-fallback" role="alert">{error}</p>}
       {showConversation && agoraData && rtmClient && <Suspense fallback={<LoadingSkeleton />}><ErrorBoundary><AgoraProvider>
         <ConversationComponent agoraData={agoraData} rtmClient={rtmClient} onTokenWillExpire={handleTokenWillExpire} onEndConversation={handleEndConversation}
           onBuild={openBuild}
+          supportCases={supportCases} supportError={supportError}
+          onSupportCase={refreshSupportCases} onSupportError={setSupportError}
           onActivityChange={ui.setActivity} onInspectionChange={ui.setInspection} ending={ending} sessionTimeRemaining={sessionTimeRemaining}
           startupError={agentJoinError ? "The assistant could not connect. End this session and try again." : undefined} />
       </AgoraProvider></ErrorBoundary></Suspense>}
@@ -312,7 +338,7 @@ function useScenarioUi() {
 
 type ScenarioUi = ReturnType<typeof useScenarioUi>;
 
-function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, onBuild, buildOpen, onBuildOpenChange, onCloseBuildAutoFocus, children, business, endedByTimeout = false }: {
+function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, onBuild, buildOpen, onBuildOpenChange, onCloseBuildAutoFocus, children, receipts, endedByTimeout = false }: {
   ui: ScenarioUi;
   active: boolean;
   loading: boolean;
@@ -324,7 +350,7 @@ function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, 
   onBuildOpenChange: (open: boolean) => void;
   onCloseBuildAutoFocus: (event: Event) => void;
   children: ReactNode;
-  business?: ReactNode;
+  receipts?: ReactNode;
   endedByTimeout?: boolean;
 }) {
   const scenario = getScenarioPresentation();
@@ -354,17 +380,22 @@ function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, 
                 )}
               </div>
             </div>
-            <ConversationPanel id="last-session-transcript" name={scenario.name} messages={inspection.messages} pending={false} voiceState="ended" className="demo-conversation" />
+            <ConversationPanel id="last-session-transcript" name={scenario.name} messages={inspection.messages} pending={false} voiceState="ended" className="demo-conversation" agentRun={receipts ? {
+              afterMessageId: inspection.messages.at(-1)?.id ?? '',
+              content: receipts,
+            } : undefined} />
             <div className="demo-ended-actions">
               <Button variant="outline" disabled={disabled || loading} onClick={onStart}>Start again</Button>
               <Button onClick={onBuild}>Build Now</Button>
             </div>
           </section>
         ) : (
-          <QuickstartPreCallCard scenario={scenario} isLoading={loading} disabled={disabled} error={error} onStart={onStart} onBuild={onBuild} />
+          <>
+            <QuickstartPreCallCard scenario={scenario} isLoading={loading} disabled={disabled} error={error} onStart={onStart} onBuild={onBuild} />
+            {receipts}
+          </>
         )}
       </ConversationWorkspace>
-      {business ? <section className="demo-business" aria-label={`${scenario.name} details`}>{business}</section> : null}
       <ScenarioInspector scenario={scenario} snapshot={inspection} outcome={ui.outcome} onOutcomeChange={ui.setOutcome} open={inspectorOpen} onOpenChange={setInspectorOpen} />
       <DeveloperGuide scenario={scenario} open={buildOpen} onOpenChange={onBuildOpenChange} onCloseAutoFocus={onCloseBuildAutoFocus} />
     </div>

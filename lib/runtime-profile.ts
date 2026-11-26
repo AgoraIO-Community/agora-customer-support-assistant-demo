@@ -1,6 +1,6 @@
 // Shared non-secret configuration: the server consumes these exact model IDs.
 export const RUNTIME_PROFILE = {
-  recognition: { provider: 'Deepgram', model: 'nova-3', language: 'en' },
+  recognition: { provider: 'Deepgram', model: 'nova-3', language: 'multi' },
   reasoning: { provider: 'OpenAI', model: 'gpt-4o-mini' },
   synthesis: {
     provider: 'MiniMax',

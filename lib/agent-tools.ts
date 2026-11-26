@@ -1,3 +1,1 @@
-import type { LlmTool } from 'agora-agents';
-
-export function getScenarioTools(): LlmTool[] { return []; }
+export const AGORA_DOCS_ENDPOINT = 'https://mcp.agora.io';

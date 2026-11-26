@@ -116,7 +116,7 @@ Community 官方演示站通过 GitHub Actions 在验证通过后部署生产环
 1. **开始对话：** 选择 **Start customer support** 并允许使用麦克风。
 2. **描述问题：** 说明产品或服务的问题及已尝试的方法。
 3. **逐项排查：** 每次讨论一个有效的检查或后续步骤。
-4. **获取摘要：** 请助手整理联系商家或支持团队时可用的摘要。
+4. **保存模拟工单：** 说 “schedule a follow-up”，听完复述后说 “confirm”。之后在同一浏览器说 “check case” 加六位编号即可查询，查到后说 “reschedule” 可以改约。回执提供 **Add to Google Calendar** 按钮。
 
 ### 架构
 
