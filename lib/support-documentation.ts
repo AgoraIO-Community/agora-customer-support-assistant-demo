@@ -19,7 +19,7 @@ export const SUPPORT_RESPONSE_FORMAT = {
         },
         newIssue: { type: ['boolean', 'null'], description: 'True for a different support problem, false for the same problem, and null outside a search.' },
         code: { type: ['string', 'null'], description: 'Exact numeric error code for an error lookup, otherwise null.' },
-        text: { type: ['string', 'null'], description: 'Short spoken response, or null for search.' },
+        text: { type: ['string', 'null'], description: 'Short plain speech, or null for search. Do not include links, URLs, code fences, or curly braces. Put citations only in references.' },
         references: { type: 'array', items: { type: 'integer' }, description: 'Applicable document numbers for answer, otherwise empty.' },
         caseDetails: { type: ['string', 'null'], description: 'Case details marker after a failed lookup or for follow_up, otherwise null.' },
       },

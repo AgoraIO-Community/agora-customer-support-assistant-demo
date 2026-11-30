@@ -386,7 +386,7 @@ export default function ConversationComponent({
           const sources = result.status === 'matched' ? result.documents.map(document => {
             const reference = nextReference++;
             documents.set(reference, document);
-            return { reference, title: document.title, section: document.section, excerpt: document.excerpt };
+            return { reference, title: document.title, path: new URL(document.href).pathname, section: document.section, excerpt: document.excerpt };
           }) : [];
           try {
             await think({ ...query, status: result.status, sources, canRefine: !currentRound.refined });
