@@ -14,9 +14,14 @@ export async function POST(request: Request) {
   }
   const terms = new Set(query.toLowerCase().match(/[a-z0-9_-]+/g) ?? []);
   const search = operation && !terms.has(operation.toLowerCase()) ? query + ' ' + operation : query;
-  const queries = [{ query: search }];
+  const product = terms.has('rtc') === terms.has('rtm') ? undefined : terms.has('rtc') ? 'rtc' : 'rtm';
+  const productFilter = product ? { facet_product: [product] } : {};
+  const searchTerms = product && terms.has('quickstart')
+    ? search.split(/\s+/).filter(term => !['agora', product, 'sdk', 'integration'].includes(term.toLowerCase())).join(' ')
+    : search;
+  const queries = [{ query: searchTerms, ...productFilter }];
   const codeTerms = code.replace(/^-/, '') + ' SDK error codes';
-  if (code && codeTerms.toLowerCase() !== search.toLowerCase()) queries.push({ query: codeTerms });
+  if (code && codeTerms.toLowerCase() !== search.toLowerCase()) queries.push({ query: codeTerms, ...productFilter });
   let result: DocumentationResult;
   try {
     const response = await fetch(AGORA_DOCS_ENDPOINT, {
