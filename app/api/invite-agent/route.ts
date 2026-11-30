@@ -12,7 +12,8 @@ import { ClientStartRequest, AgentResponse } from '@/types/conversation';
 import { DEFAULT_AGENT_UID, TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
 import { RUNTIME_PROFILE } from '@/lib/runtime-profile';
 import { getScenarioConfig, getScenarioPrompt } from '@/lib/agent-config';
-import { SUPPORT_RESPONSE_FORMAT } from '@/lib/support-documentation';
+import { supportResponseFormat } from '@/lib/support-documentation';
+import { getDocumentationFacets } from '@/lib/agent-tools';
 
 // agentUid identifies the AI in the RTC channel and shares its default with the client.
 const agentUid = String(DEFAULT_AGENT_UID);
@@ -47,6 +48,7 @@ export async function POST(request: NextRequest) {
     // AgoraClient authenticates API calls to the Agora Conversational AI service.
     // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
     const scenario = getScenarioConfig();
+    const documentationFacets = await getDocumentationFacets();
     // The explicit builder avoids the SDK 2.14 / agora-token 2.0.7
     // positional-argument mismatch that otherwise creates a one-second token.
     const token = ConvoAITokenBuilder.buildToken(
@@ -120,9 +122,8 @@ export async function POST(request: NextRequest) {
           maxHistory: 50,
           params: {
             max_tokens: 650,
-            response_format: SUPPORT_RESPONSE_FORMAT,
-            temperature: 0.7,
-            top_p: 0.95,
+            response_format: supportResponseFormat(documentationFacets),
+            temperature: 0.2,
           },
         }),
         // BYOK: uncomment the following block and set NEXT_LLM_API_KEY and NEXT_LLM_URL

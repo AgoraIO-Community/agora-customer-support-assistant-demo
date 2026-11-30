@@ -4,6 +4,7 @@ import { Agent } from 'agora-agents';
 import { NextRequest } from 'next/server';
 import { getScenarioConfig, getScenarioPrompt } from '../lib/agent-config';
 import { getScenarioPresentation } from '../lib/presentation';
+import { supportResponseFormat } from '../lib/support-documentation';
 
 async function main() {
   const config = getScenarioConfig();
@@ -16,10 +17,22 @@ async function main() {
   process.env.NEXT_AGORA_APP_CERTIFICATE = 'fedcba9876543210fedcba9876543210';
   const { POST } = await import('../app/api/invite-agent/route');
   const originalCreate = Agent.prototype.createSession;
+  const originalFetch = globalThis.fetch;
   const originalOrigin = process.env.TOP_TEN_SCENARIO_TOOL_BASE_URL;
   let captured: Agent | null = null;
   let sessionOptions: unknown;
   let starts = 0;
+  let facetReads = 0;
+  globalThis.fetch = async (_input, options) => {
+    const call = JSON.parse(String(options?.body));
+    assert.equal(call.params.name, 'algolia_search_for_facet_values');
+    assert.equal(call.params.arguments.facetName, 'product');
+    facetReads++;
+    return Response.json({ result: { content: [{
+      type: 'text',
+      text: JSON.stringify({ facetHits: [{ value: 'new-index-facet' }] }),
+    }] } });
+  };
   Agent.prototype.createSession = (function (this: Agent, options: unknown) {
     captured = this;
     sessionOptions = options;
@@ -40,13 +53,16 @@ async function main() {
       assert.equal(actual.advancedFeatures?.enable_rtm, true);
       assert.equal(actual.llm?.tools, undefined);
       assert.equal(actual.llm?.max_history, 50);
+      assert.deepEqual(actual.llm?.params?.response_format, supportResponseFormat(['new-index-facet']));
       assert.deepEqual(actual.tts?.skip_patterns, [5]);
       assert.deepEqual((sessionOptions as { remoteUids: string[] }).remoteUids, ['voice-user']);
       assert.equal(actual.instructions, getScenarioPrompt(config.id));
     }
     assert.equal(starts, 2);
+    assert.equal(facetReads, 1);
   } finally {
     Agent.prototype.createSession = originalCreate;
+    globalThis.fetch = originalFetch;
     if (originalOrigin === undefined) delete process.env.TOP_TEN_SCENARIO_TOOL_BASE_URL;
     else process.env.TOP_TEN_SCENARIO_TOOL_BASE_URL = originalOrigin;
   }
