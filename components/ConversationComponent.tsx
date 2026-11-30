@@ -47,7 +47,8 @@ import { SupportCaseReceipts } from './SupportCaseReceipts';
 import { mapSignalState } from '@/lib/agent-signal';
 import { createSupportWorkflow } from '@/lib/support-workflow';
 import {
-  DOC_RESULT_PREFIX, hasCallerEvidence, readSupportDecision, searchUsesClarification, speakableDocumentationText, type DocumentationResult,
+  correctDocumentationSearch, documentationCandidates, documentationSourceContext, findProductOverview, DOC_RESULT_PREFIX, hasCallerEvidence, readSupportDecision,
+  refineDocumentationSearch, resolveGroundedSources, searchUsesClarification, speakableDocumentationText, type DocumentationResult,
   type DocumentationSearch, type SupportDocument,
 } from '@/lib/support-documentation';
 import {
@@ -332,10 +333,17 @@ export default function ConversationComponent({
           callerText: string;
           followsClarification: boolean;
           documents: Map<number, SupportDocument>;
+          excludedLinks: ReadonlySet<string>;
+          rejectedAnswer?: boolean;
           search?: DocumentationSearch;
           status?: DocumentationResult['status'];
           refined?: boolean;
           done?: boolean;
+        } | undefined;
+        let lastCitation: {
+          search: DocumentationSearch;
+          sources: ReadonlyMap<number, SupportDocument>;
+          excludedLinks: ReadonlySet<string>;
         } | undefined;
         let awaitingClarification = false;
         let unsuccessfulQueries: string[] = [];
@@ -374,7 +382,7 @@ export default function ConversationComponent({
         async function lookUpDocumentation(search: DocumentationSearch) {
           const currentRound = round;
           if (!currentRound || currentRound.done) return;
-          const { query, code, product, request, evidence, overview } = search;
+          const { query, code, product, request, evidence, overview, quickstart } = search;
           currentRound.search = search;
           currentRound.status = undefined;
           let result: DocumentationResult = { status: 'unavailable' };
@@ -384,7 +392,7 @@ export default function ConversationComponent({
             const response = await fetch('/api/support/documentation', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ query, code, product, overview }),
+              body: JSON.stringify({ query, code, product, overview, quickstart }),
               signal: controller.signal,
             });
             if (response.ok) result = await response.json() as DocumentationResult;
@@ -394,22 +402,33 @@ export default function ConversationComponent({
             if (lookupController === controller) lookupController = undefined;
           }
           if (cancelled || controller.signal.aborted || round !== currentRound) return;
-          currentRound.status = result.status;
+          currentRound.documents.clear();
           if (result.status === 'unavailable') {
             finishRound();
             await speak('The documentation search is temporarily unavailable. Please try again.').catch(() => {});
             return;
           }
-          const sources = result.status === 'matched' ? result.documents.map(document => {
+          const candidates = documentationCandidates(result, currentRound.excludedLinks);
+          currentRound.status = candidates.length ? 'matched' : 'no_match';
+          const sources = candidates.map(document => {
             const reference = nextReference++;
             currentRound.documents.set(reference, document);
-            return { reference, title: document.title, path: new URL(document.href).pathname, section: document.section, excerpt: document.excerpt };
-          }) : [];
+            return documentationSourceContext(reference, document);
+          });
+          const overviewSource = findProductOverview(search, candidates);
+          if (overviewSource) {
+            const selected = [...currentRound.documents].filter(([, source]) => source === overviewSource);
+            finishRound();
+            unsuccessfulQueries = [];
+            lastCitation = { search, sources: new Map(selected), excludedLinks: currentRound.excludedLinks };
+            speakWithSources('The official overview is titled ' + overviewSource.title + '.', [overviewSource]);
+            return;
+          }
           try {
             await think({
-              request, evidence, query, code, product, overview, status: result.status,
+              request, evidence, query, code, product, overview, quickstart, status: currentRound.status,
               sources, canRefine: !currentRound.refined,
-              instruction: 'For a supported answer set action to answer, text to the answer, and references to the numbers of its sources. Otherwise choose search to refine or ask for clarification.',
+              instruction: 'For a supported answer set action to answer, text to the answer, and provide references and their verbatim supporting quotes. Otherwise choose search to refine or ask for clarification.',
             });
           } catch {
             if (!cancelled && round === currentRound && !currentRound.done) {
@@ -461,13 +480,13 @@ export default function ConversationComponent({
               lookupController = undefined;
               round = supportWorkflow.handlesCommand(item.text)
                 ? undefined
-                : { callerText: item.text, followsClarification: awaitingClarification, documents: new Map() };
+                : { callerText: item.text, followsClarification: awaitingClarification, documents: new Map(), excludedLinks: lastCitation?.excludedLinks ?? new Set() };
               awaitingClarification = false;
               const uid = item.uid === '0' ? client.uid : item.uid;
               latestUserMessageId = `${Number(uid) || 0}-${item.turn_id}`;
               void supportWorkflow.userTurn(item.text);
             } else {
-              const decision = readSupportDecision(item.text, Boolean(round?.status));
+              const decision = readSupportDecision(item.text);
               if (!decision) {
                 supportWorkflow.agentTurn(item.text);
                 if (round && !round.done && item.text.trimStart().startsWith('{')) {
@@ -491,7 +510,7 @@ export default function ConversationComponent({
               }
               if (!round.status) {
                 if (round.search) continue;
-                if (decision.action === 'search') {
+                if (decision.action === 'search' || decision.action === 'correct') {
                   const usesCallerInput = hasCallerEvidence(round.callerText, decision.evidence)
                     || (round.followsClarification && searchUsesClarification(round.callerText, decision.query));
                   if (!usesCallerInput) {
@@ -499,8 +518,21 @@ export default function ConversationComponent({
                     void speak('Could you clarify what you would like me to look up?').catch(() => {});
                     continue;
                   }
-                  if (decision.newIssue) unsuccessfulQueries = [];
-                  void lookUpDocumentation(decision);
+                  if (decision.action === 'correct' && lastCitation) {
+                    const correction = correctDocumentationSearch(
+                      lastCitation.search, decision, lastCitation.sources, lastCitation.excludedLinks,
+                    );
+                    lastCitation = { ...lastCitation, excludedLinks: correction.excludedLinks };
+                    round.excludedLinks = correction.excludedLinks;
+                    void lookUpDocumentation(correction.search);
+                  } else {
+                    if (decision.newIssue) {
+                      unsuccessfulQueries = [];
+                      lastCitation = undefined;
+                      round.excludedLinks = new Set();
+                    }
+                    void lookUpDocumentation(decision);
+                  }
                 } else {
                   finishRound();
                   awaitingClarification = decision.action === 'ask';
@@ -511,28 +543,45 @@ export default function ConversationComponent({
                 continue;
               }
               const previousSearch = round.search;
-              const refinedProduct = decision.action === 'search' ? decision.product ?? previousSearch?.product : undefined;
-              if (decision.action === 'search' && !round.refined && previousSearch
-                && (decision.query.toLowerCase() !== previousSearch.query.toLowerCase()
-                  || refinedProduct !== previousSearch.product)) {
-                round.refined = true;
-                void lookUpDocumentation({
-                  ...previousSearch,
-                  query: decision.query,
-                  product: refinedProduct,
-                  overview: false,
-                });
-                continue;
-              }
-              finishRound();
-              if (decision.action === 'answer') {
-                const sources = decision.references.map(id => round?.documents.get(id));
-                if (sources.every(source => source !== undefined)) {
-                  unsuccessfulQueries = [];
-                  speakWithSources(decision.text, sources);
+              if (decision.action === 'search' && !round.refined && previousSearch) {
+                const refinement = refineDocumentationSearch(previousSearch, decision);
+                if (refinement) {
+                  round.refined = true;
+                  void lookUpDocumentation(refinement);
                   continue;
                 }
               }
+              if (decision.action === 'answer' && previousSearch) {
+                const sources = resolveGroundedSources(decision, round.documents, previousSearch.overview);
+                if (sources) {
+                  finishRound();
+                  unsuccessfulQueries = [];
+                  lastCitation = {
+                    search: previousSearch,
+                    sources: new Map(sources.map((source, index) => [decision.references[index], source])),
+                    excludedLinks: round.excludedLinks,
+                  };
+                  speakWithSources(decision.text, sources);
+                  continue;
+                }
+                if (round.documents.size && !round.rejectedAnswer) {
+                  const activeRound = round;
+                  activeRound.rejectedAnswer = true;
+                  void think({
+                    ...previousSearch,
+                    status: 'matched',
+                    sources: [...activeRound.documents].map(([reference, source]) => documentationSourceContext(reference, source)),
+                    canRefine: !activeRound.refined,
+                    instruction: 'Citation validation failed. If a source directly answers the request, copy an exact phrase without paraphrasing. For an overview link alone, copy its exact title. Otherwise refine if available or explain what could not be verified.',
+                  }).catch(() => {
+                    if (round !== activeRound || activeRound.done || cancelled) return;
+                    finishRound();
+                    void speak('I could not verify the answer in the official documentation.').catch(() => {});
+                  });
+                  continue;
+                }
+              }
+              finishRound();
               if (previousSearch) unsuccessfulQueries.push(previousSearch.query);
               if (unsuccessfulQueries.length >= 3) {
                 void supportWorkflow.offerFollowUp(unsuccessfulQueries, decision.action === 'ask' ? decision.caseDetails : undefined);
@@ -541,7 +590,7 @@ export default function ConversationComponent({
                 awaitingClarification = decision.action === 'ask';
                 void speak(decision.action === 'ask'
                   ? decision.text
-                  : 'What product or action would help narrow down the documentation search?').catch(() => {});
+                  : 'I could not verify the answer in the official documentation.').catch(() => {});
               }
             }
           }

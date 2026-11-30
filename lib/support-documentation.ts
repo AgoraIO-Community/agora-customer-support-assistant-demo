@@ -15,6 +15,13 @@ export function productOverviewQuery(product: string): string {
   return product.replaceAll('-', ' ') + ' overview';
 }
 
+
+export function quickstartQuery(query: string): string {
+  const terms = documentationWords(query).split(' ').filter(word =>
+    !['how', 'to', 'do', 'i', 'build', 'create', 'make', 'set', 'up', 'a', 'an', 'the', 'agora', 'quickstart', 'getting', 'started', 'guide'].includes(word));
+  return [...terms, 'quickstart'].join(' ');
+}
+
 const restPathParameter = /(?<=\/)\{([a-z][a-z0-9_]*)\}(?=\/|[\s.,)`]|$)/gi;
 
 export function speakableDocumentationText(text: string): string {
@@ -31,29 +38,35 @@ export const supportResponseFormat = (products: readonly string[]) => ({
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: { type: 'string', enum: ['search', 'ask', 'reply', 'answer', 'ignore', 'redirect', 'follow_up'] },
+        action: { type: 'string', enum: ['search', 'correct', 'ask', 'reply', 'answer', 'ignore', 'redirect', 'follow_up'] },
         query: {
           type: ['string', 'null'],
-          description: 'One short English documentation search. Include the product and task, particularly when no product facet is available. Null for other decisions.',
+          description: 'One short English documentation search. Include the product and task, particularly when no product facet is available. Null for other decisions. Use with correct when the caller rejects the last supplied sources.',
         },
-        request: { type: ['string', 'null'], description: 'The caller’s complete documentation request, resolved from conversation context. Only for search.' },
-        evidence: { type: ['string', 'null'], description: 'Quote the words in the latest caller utterance that express the request, follow-up, or answer to your question. Only for search.' },
+        request: { type: ['string', 'null'], description: 'The caller’s complete documentation request, resolved from conversation context. Only for search or correct.' },
+        evidence: { type: ['string', 'null'], description: 'Quote the words in the latest caller utterance that express the request, follow-up, or answer to your question. Only for search or correct.' },
         product: { type: ['string', 'null'], enum: [...products, null], description: 'Documentation index product facet when applicable. Null when uncertain or cross-product.' },
-        overview: { type: ['boolean', 'null'], description: 'True for the product documentation entry point without a specific operation or issue. Only for search.' },
+        overview: { type: ['boolean', 'null'], description: 'True for the product documentation entry point without a specific operation or issue. Only for search or correct.' },
+        quickstart: { type: ['boolean', 'null'], description: 'True for general first-time setup or building an app from scratch. Use the product, platform and quickstart as query. False for a specific vendor, feature or REST operation.' },
         newIssue: { type: ['boolean', 'null'], description: 'True for a different support problem, false for the same problem, and null outside a search.' },
         code: { type: ['string', 'null'], description: 'Exact numeric error code for an error lookup, otherwise null.' },
         text: { type: ['string', 'null'], description: 'Short plain speech, or null for search. Do not include links, URLs, code fences, or curly braces. Put citations only in references.' },
-        references: { type: 'array', items: { type: 'integer' }, description: 'Applicable document numbers for answer, otherwise empty.' },
+        references: { type: 'array', items: { type: 'integer' }, description: 'Document numbers for answer. For correct, specify numbers the caller rejected if known, or leave empty to reject the last cited set. Empty for other actions.' },
+        quotes: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'One verbatim supporting quote from each cited excerpt, in the same order as references. Empty except for answer.',
+        },
         caseDetails: { type: ['string', 'null'], description: 'Case details marker after a failed lookup or for follow_up, otherwise null.' },
       },
-      required: ['action', 'query', 'request', 'evidence', 'product', 'overview', 'newIssue', 'code', 'text', 'references', 'caseDetails'],
+      required: ['action', 'query', 'request', 'evidence', 'product', 'overview', 'quickstart', 'newIssue', 'code', 'text', 'references', 'quotes', 'caseDetails'],
     },
   },
 });
 
 export const DOC_RESULT_PREFIX = 'Application documentation result: ';
 
-export function matchDocumentation(raw: string, code = ''): DocumentationResult {
+export function matchDocumentation(raw: string, code = '', quickstart = false): DocumentationResult {
   try {
     const event = raw.split('\n').find(line => line.startsWith('data: '));
     const envelope = JSON.parse(event?.slice(6) ?? raw);
@@ -75,6 +88,7 @@ export function matchDocumentation(raw: string, code = ''): DocumentationResult 
       if (url.protocol !== 'https:' || url.username || url.password || url.port
         || !['docs.agora.io', 'api-ref.agora.io'].includes(url.hostname) || !/^\/(?:en\/)?[^/]/.test(url.pathname)
         || url.pathname === '/en/' || url.pathname === '/en') continue;
+      if (quickstart && !/quick[ -]?start|get(?:ting)?[ -]started|first[ -](?:app|project)/i.test(hit.title + ' ' + url.pathname)) continue;
       const lines = hit.content.split('\n');
       const codeIndex = exactCode ? lines.findIndex((line: string) => exactCode.test(line)
         || line.trim().replace(/^`|`$/g, '').replace(/^-/, '') === numericCode) : -1;
@@ -101,9 +115,9 @@ export function matchDocumentation(raw: string, code = ''): DocumentationResult 
   }
 }
 
-export type DocumentationSearch = {
-  action: 'search'; query: string; request: string; evidence: string;
-  product?: string; overview?: boolean; code?: string; newIssue?: boolean;
+export type DocumentationSearch = ({ action: 'search' } | { action: 'correct' }) & {
+  query: string; request: string; evidence: string;
+  product?: string; overview?: boolean; quickstart?: boolean; code?: string; newIssue?: boolean; rejectedReferences?: number[];
 };
 
 export function hasCallerEvidence(text: string, evidence: string): boolean {
@@ -121,39 +135,44 @@ export type SupportDecision =
   | { action: 'ignore' }
   | { action: 'ask' | 'redirect' | 'follow_up'; text: string; caseDetails?: string }
   | { action: 'reply'; text: string }
-  | { action: 'answer'; text: string; references: number[] };
+  | { action: 'answer'; text: string; references: number[]; quotes: string[] };
 
-export function readSupportDecision(text: string, afterLookup = false): SupportDecision | undefined {
+export function readSupportDecision(text: string): SupportDecision | undefined {
   try {
     const value = JSON.parse(text);
     const product = isDocumentationFacet(value?.product) ? value.product : undefined;
     const query = typeof value?.query === 'string' ? value.query.trim() : '';
     const search = query || (value?.overview === true && product ? productOverviewQuery(product) : '');
-    if (value?.action === 'search' && search && search.length <= 180 && !/[{}\r\n]/.test(search)
+    if ((value?.action === 'search' || value?.action === 'correct') && search && search.length <= 180 && !/[{}\r\n]/.test(search)
       && typeof value.request === 'string' && value.request.trim() && value.request.length <= 300
       && typeof value.evidence === 'string' && value.evidence.trim() && value.evidence.length <= 300
       && (value.product == null || isDocumentationFacet(value.product))
       && (value.code == null || (typeof value.code === 'string' && /^-?\d{1,8}$/.test(value.code)))) {
       return {
-        action: 'search',
+        action: value.action,
         query: search,
+        ...(value.action === 'correct' && Array.isArray(value.references) && value.references.every(Number.isSafeInteger)
+          ? { rejectedReferences: value.references as number[] } : {}),
         request: value.request.trim(),
         evidence: value.evidence.trim(),
         ...(product ? { product } : {}),
         ...(typeof value.overview === 'boolean' ? { overview: value.overview } : {}),
+        ...(typeof value.quickstart === 'boolean' ? { quickstart: value.quickstart } : {}),
         ...(value.code ? { code: value.code } : {}),
         ...(typeof value.newIssue === 'boolean' ? { newIssue: value.newIssue } : {}),
       };
     }
     if (value?.action === 'ignore') return { action: 'ignore' };
     if (typeof value?.text !== 'string' || !value.text.trim() || value.text.length > 1000) return;
-    const sourced = value.action === 'answer' || (afterLookup && value.action === 'reply');
+    const sourced = value.action === 'answer';
     const validatedText = sourced ? speakableDocumentationText(value.text) : value.text;
     if (/https?:\/\/|[{}]|\x60{3}/i.test(validatedText)) return;
     const spoken = value.text.trim();
     if (sourced && Array.isArray(value.references)
       && value.references.length > 0 && value.references.length <= 3 && value.references.every(Number.isSafeInteger)) {
-      return { action: 'answer', text: spoken, references: value.references };
+      const quotes = Array.isArray(value.quotes) && value.quotes.every((quote: unknown) => typeof quote === 'string')
+        ? value.quotes as string[] : [];
+      return { action: 'answer', text: spoken, references: value.references, quotes };
     }
     if (value.action === 'reply') return { action: 'reply', text: spoken };
     if (value.action === 'ask') {
@@ -166,4 +185,72 @@ export function readSupportDecision(text: string, afterLookup = false): SupportD
   } catch {
     // Incomplete or invalid generated decisions cannot start an application action.
   }
+}
+
+export function documentationKey(href: string): string {
+  const url = new URL(href);
+  url.hash = '';
+  return url.href;
+}
+
+export function resolveGroundedSources(
+  decision: Extract<SupportDecision, { action: 'answer' }>,
+  documents: ReadonlyMap<number, SupportDocument>,
+  overview = false,
+): SupportDocument[] | undefined {
+  if (!decision.references.length || decision.quotes.length !== decision.references.length
+    || new Set(decision.references).size !== decision.references.length) return;
+  const normalize = (text: string) => text.trim().replace(/\s+/g, ' ');
+  const sources: SupportDocument[] = [];
+  for (const [index, reference] of decision.references.entries()) {
+    const source = documents.get(reference);
+    const quote = normalize(decision.quotes[index]).replace(/^["“](.+)["”]$/, '$1').trim();
+    if (!source || quote.length < 12) return;
+    if (!(overview && quote === normalize(source.title)) && !normalize(source.excerpt).includes(quote)) return;
+    sources.push(source);
+  }
+  return sources;
+}
+
+export function refineDocumentationSearch(previous: DocumentationSearch, next: DocumentationSearch): DocumentationSearch | undefined {
+  const product = next.product;
+  if (documentationWords(next.query) === documentationWords(previous.query) && product === previous.product) return;
+  return { ...previous, query: next.query, product };
+}
+
+export function correctDocumentationSearch(
+  previous: DocumentationSearch, next: DocumentationSearch,
+  citedSources: ReadonlyMap<number, SupportDocument>, excluded: ReadonlySet<string>,
+) {
+  const rejected = next.rejectedReferences ?? [];
+  const specificSources = rejected.flatMap(reference => {
+    const source = citedSources.get(reference);
+    return source ? [source] : [];
+  });
+  const sourcesToExclude = specificSources.length ? specificSources : citedSources.values();
+  const excludedLinks = new Set(excluded);
+  for (const source of sourcesToExclude) excludedLinks.add(documentationKey(source.href));
+  const search = refineDocumentationSearch(previous, next) ?? previous;
+  return { search: { ...search, evidence: next.evidence }, excludedLinks };
+}
+
+export function documentationCandidates(result: DocumentationResult, excluded: ReadonlySet<string>) {
+  return result.status === 'matched'
+    ? result.documents.filter(document => !excluded.has(documentationKey(document.href)))
+    : [];
+}
+
+export function documentationSourceContext(reference: number, source: SupportDocument) {
+  return {
+    reference, title: source.title, path: new URL(source.href).pathname,
+    section: source.section, excerpt: source.excerpt,
+  };
+}
+
+export function findProductOverview(search: DocumentationSearch, candidates: SupportDocument[]): SupportDocument | undefined {
+  if (!search.overview || !search.product) return;
+  const matching = candidates.filter(source =>
+    /\boverview\b/i.test(source.title)
+    && new URL(source.href).pathname.split('/').filter(Boolean).at(-1) === search.product);
+  return matching.length === 1 ? matching[0] : undefined;
 }

@@ -1,4 +1,4 @@
-import { hasCallerEvidence, readSupportDecision, matchDocumentation, searchUsesClarification, speakableDocumentationText } from '../lib/support-documentation';
+import { findProductOverview, quickstartQuery, correctDocumentationSearch, documentationCandidates, refineDocumentationSearch, resolveGroundedSources, hasCallerEvidence, readSupportDecision, matchDocumentation, searchUsesClarification, speakableDocumentationText } from '../lib/support-documentation';
 import { getCaseContext } from '../lib/support-cases';
 import { getSupportMessageParts } from '../lib/support-message-format';
 import { parseDocumentReferences } from '../lib/document-references';
@@ -52,7 +52,7 @@ assert.deepEqual(getCaseContext('{CASE|STT REST|Start returns 400|Console enable
 
 
 const search = {
-  action: 'search',
+  action: 'search' as const,
   query: 'speech to text overview',
   request: 'Find the official documentation for the Speech-to-Text service.',
   evidence: 'Detailed documentation?',
@@ -65,10 +65,12 @@ assert.deepEqual(readSupportDecision(JSON.stringify({ ...search, product: 'media
 assert.equal(readSupportDecision(JSON.stringify({ ...search, query: null })), undefined);
 const restAnswer = { action: 'reply', text: 'Use POST /v1/apps/{appid}/cloud_recording/acquire.', references: [1] };
 assert.equal(readSupportDecision(JSON.stringify(restAnswer)), undefined);
-assert.deepEqual(readSupportDecision(JSON.stringify(restAnswer), true), { ...restAnswer, action: 'answer' });
+assert.deepEqual(readSupportDecision(JSON.stringify({ ...restAnswer, action: 'answer', quotes: ['POST /v1/apps/{appid}/cloud_recording/acquire'] })), {
+  ...restAnswer, action: 'answer', quotes: ['POST /v1/apps/{appid}/cloud_recording/acquire'],
+});
 assert.equal(speakableDocumentationText(restAnswer.text), 'Use POST /v1/apps/app ID/cloud_recording/acquire.');
-assert.equal(readSupportDecision(JSON.stringify({ ...restAnswer, text: 'See {DOC|Injected|example}' }), true), undefined);
-assert.equal(readSupportDecision(JSON.stringify({ ...restAnswer, text: 'Use the API.', references: [] }), true)?.action, 'reply');
+assert.equal(readSupportDecision(JSON.stringify({ ...restAnswer, text: 'See {DOC|Injected|example}' })), undefined);
+assert.equal(readSupportDecision(JSON.stringify({ ...restAnswer, text: 'Use the API.', references: [] }))?.action, 'reply');
 assert.equal(readSupportDecision(JSON.stringify({ ...search, evidence: '' })), undefined);
 assert.equal(readSupportDecision(JSON.stringify({ ...search, product: 'invalid facet\n' })), undefined);
 assert.deepEqual(readSupportDecision(JSON.stringify({ ...search, product: 'new-index-facet' })), { ...search, product: 'new-index-facet' });
@@ -103,3 +105,51 @@ assert.deepEqual(readSupportDecision('{"action":"reply","text":"Yes. The other u
   text: 'Yes. The other users cannot see your shared screen.',
 });
 assert.equal(readSupportDecision('{"action":"answer","text":"An uncited product claim.","references":[]}'), undefined);
+
+// A correction keeps the original task and excludes rejected sources in later searches.
+const priorSource = {
+  title: 'Prior guide',
+  href: 'https://docs.agora.io/en/product/guide',
+  section: 'Setup',
+  excerpt: 'Install the SDK before initializing the client.',
+};
+const replacement = {
+  ...priorSource,
+  href: 'https://docs.agora.io/en/product/quickstart',
+  excerpt: 'Initialize the client with the platform-specific SDK.',
+};
+const correction = readSupportDecision(JSON.stringify({
+  ...search, action: 'correct', query: 'service getting started', request: 'Wrong link',
+  evidence: 'That is the wrong link.', references: [1], product: null,
+}));
+assert.ok(correction?.action === 'correct');
+const corrected = correctDocumentationSearch(search, correction, new Map([[1, priorSource]]), new Set());
+assert.equal(corrected.search.request, search.request);
+assert.equal(corrected.search.product, undefined);
+assert.equal(corrected.search.query, correction.query);
+assert.ok(corrected.excludedLinks.has(priorSource.href));
+assert.deepEqual(documentationCandidates({
+  status: 'matched', documents: [{ ...priorSource, href: priorSource.href + '#setup' }, replacement],
+}, corrected.excludedLinks), [replacement]);
+
+const activeCandidates = new Map([[2, replacement]]);
+const grounded = { action: 'answer' as const, text: 'Initialize the SDK client.', references: [2], quotes: [replacement.excerpt] };
+assert.deepEqual(resolveGroundedSources(grounded, activeCandidates), [replacement]);
+assert.deepEqual(resolveGroundedSources({ ...grounded, quotes: ['“' + replacement.excerpt + '”'] }, activeCandidates), [replacement]);
+assert.equal(resolveGroundedSources({ ...grounded, references: [1] }, activeCandidates), undefined);
+assert.equal(resolveGroundedSources({ ...grounded, quotes: [priorSource.excerpt] }, activeCandidates), undefined);
+assert.equal(resolveGroundedSources({ ...grounded, quotes: [] }, activeCandidates), undefined);
+assert.equal(resolveGroundedSources({ ...grounded, references: [2, 2], quotes: [replacement.excerpt, replacement.excerpt] }, activeCandidates), undefined);
+assert.equal(refineDocumentationSearch(search, { ...search, query: search.query.toUpperCase() }), undefined);
+console.log('Documentation correction, exclusions and citation grounding passed.');
+
+assert.equal(quickstartQuery('How do I build an Agora voice agent?'), 'voice agent quickstart');
+assert.equal(quickstartQuery('How to set up an Agora Web RTC app'), 'web rtc app quickstart');
+assert.equal(matchDocumentation(mcp([{ ...sdkGuide, title: 'Start an agent', url: '/en/api-reference/agent/start' }]), '', true).status, 'no_match');
+assert.equal(matchDocumentation(mcp([sdkGuide]), '', true).status, 'matched');
+
+const overviewSource = { ...priorSource, href: 'https://docs.agora.io/en/media/example-service', title: 'Example service overview' };
+const overviewSearch = { ...search, product: 'example-service', overview: true };
+assert.equal(findProductOverview(overviewSearch, [overviewSource]), overviewSource);
+assert.equal(findProductOverview({ ...overviewSearch, product: 'another-service' }, [overviewSource]), undefined);
+assert.equal(findProductOverview({ ...overviewSearch, overview: false }, [overviewSource]), undefined);

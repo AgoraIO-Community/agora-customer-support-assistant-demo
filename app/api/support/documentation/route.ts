@@ -1,7 +1,7 @@
-import { AGORA_DOCS_ENDPOINT, AGORA_DOCS_INDEX, getDocumentationFacets } from '@/lib/agent-tools';
+import { AGORA_DOCS_ENDPOINT, AGORA_DOCS_INDEX } from '@/lib/agent-tools';
 import {
   isDocumentationFacet, matchDocumentation,
-  productOverviewQuery, type DocumentationResult,
+  productOverviewQuery, quickstartQuery, type DocumentationResult,
 } from '@/lib/support-documentation';
 
 export async function POST(request: Request) {
@@ -20,14 +20,16 @@ export async function POST(request: Request) {
   if (!query || query.length > 180 || /https?:\/\/|[\r\n]|\b[a-f0-9]{32,}\b/i.test(query) || (code && !/^-?\d{1,8}$/.test(code)) || (operation && !/^[a-z0-9_-]{1,60}$/i.test(operation))) {
     return Response.json({ error: 'Use public documentation search terms.' }, { status: 400 });
   }
+  const quickstart = body?.quickstart === true && !code && !operation;
   const terms = new Set(query.toLowerCase().match(/[a-z0-9_-]+/g) ?? []);
   const search = operation && !terms.has(operation.toLowerCase()) ? query + ' ' + operation : query;
-  const product = requestedProduct && (await getDocumentationFacets()).includes(requestedProduct)
-    ? requestedProduct : undefined;
-  const productFilter = product ? { facet_product: [product] } : {};
-  const queries = [{ query: search, ...productFilter }];
+  const productFilter = requestedProduct ? { facet_product: [requestedProduct] } : {};
+  const queries = quickstart
+    ? [{ query: quickstartQuery(search) }]
+    : [{ query: search, ...productFilter }];
   const codeTerms = code.replace(/^-/, '') + ' SDK error codes';
   if (code && codeTerms.toLowerCase() !== search.toLowerCase()) queries.push({ query: codeTerms, ...productFilter });
+  if (requestedProduct && body?.overview === true && !code && !quickstart) queries.push({ query: '', ...productFilter });
   const signal = AbortSignal.timeout(6500);
   const sessionId = crypto.randomUUID();
   async function searchDocs(variations: typeof queries): Promise<DocumentationResult> {
@@ -46,27 +48,17 @@ export async function POST(request: Request) {
             sessionId,
             userIntent: 'Find official Agora documentation for developer support.',
             queries: variations,
-            hitsPerQuery: 5,
+            hitsPerPage: 8,
             attributesToRetrieve: ['title', 'url', 'section', 'content'],
           },
         },
       }),
     });
-    return response.ok ? matchDocumentation(await response.text(), code) : { status: 'unavailable' };
+    return response.ok ? matchDocumentation(await response.text(), code, quickstart) : { status: 'unavailable' };
   }
   let result: DocumentationResult;
   try {
     result = await searchDocs(queries);
-    if (product && result.status === 'no_match' && !signal.aborted) {
-      try {
-        const fallback = [{ query: search }];
-        if (code && queries.length > 1) fallback.push({ query: codeTerms });
-        const broaderResult = await searchDocs(fallback);
-        if (broaderResult.status === 'matched') result = broaderResult;
-      } catch {
-        // Preserve the completed scoped result if the fallback times out.
-      }
-    }
   } catch {
     result = { status: 'unavailable' };
   }
