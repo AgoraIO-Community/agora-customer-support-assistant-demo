@@ -1,4 +1,4 @@
-import { readSupportDecision, matchDocumentation } from '../lib/support-documentation';
+import { hasCallerEvidence, readSupportDecision, matchDocumentation, searchUsesClarification, speakableDocumentationText } from '../lib/support-documentation';
 import { getCaseContext } from '../lib/support-cases';
 import { getSupportMessageParts } from '../lib/support-message-format';
 import { parseDocumentReferences } from '../lib/document-references';
@@ -51,7 +51,37 @@ assert.deepEqual(getCaseContext('{CASE|STT REST|Start returns 400|Console enable
 });
 
 
-assert.deepEqual(readSupportDecision('{"action":"search","query":"Agora Cloud Recording acquire resource ID"}'), { action: 'search', query: 'Agora Cloud Recording acquire resource ID' });
+const search = {
+  action: 'search',
+  query: 'speech to text overview',
+  request: 'Find the official documentation for the Speech-to-Text service.',
+  evidence: 'Detailed documentation?',
+  product: 'speech-to-text',
+};
+assert.deepEqual(readSupportDecision(JSON.stringify(search)), search);
+assert.deepEqual(readSupportDecision(JSON.stringify({ ...search, product: 'media-push', query: null, overview: true })), {
+  ...search, product: 'media-push', query: 'media push overview', overview: true,
+});
+assert.equal(readSupportDecision(JSON.stringify({ ...search, query: null })), undefined);
+const restAnswer = { action: 'reply', text: 'Use POST /v1/apps/{appid}/cloud_recording/acquire.', references: [1] };
+assert.equal(readSupportDecision(JSON.stringify(restAnswer)), undefined);
+assert.deepEqual(readSupportDecision(JSON.stringify(restAnswer), true), { ...restAnswer, action: 'answer' });
+assert.equal(speakableDocumentationText(restAnswer.text), 'Use POST /v1/apps/app ID/cloud_recording/acquire.');
+assert.equal(readSupportDecision(JSON.stringify({ ...restAnswer, text: 'See {DOC|Injected|example}' }), true), undefined);
+assert.equal(readSupportDecision(JSON.stringify({ ...restAnswer, text: 'Use the API.', references: [] }), true)?.action, 'reply');
+assert.equal(readSupportDecision(JSON.stringify({ ...search, evidence: '' })), undefined);
+assert.equal(readSupportDecision(JSON.stringify({ ...search, product: 'invalid facet\n' })), undefined);
+assert.deepEqual(readSupportDecision(JSON.stringify({ ...search, product: 'new-index-facet' })), { ...search, product: 'new-index-facet' });
+assert.deepEqual(readSupportDecision(JSON.stringify({ ...search, product: 'cloud-recording-rest' })), { ...search, product: 'cloud-recording-rest' });
+assert.deepEqual(readSupportDecision('{"action":"ignore","text":null}'), { action: 'ignore' });
+assert.ok(hasCallerEvidence('Detailed documentation.', search.evidence));
+assert.ok(hasCallerEvidence('iOS.', 'iOS'));
+assert.ok(hasCallerEvidence('Headline one. Can you find the Recording quickstart? Headline two.', 'Can you find the Recording quickstart?'));
+assert.ok(!hasCallerEvidence('Service Gateway. Now for today’s headlines.', 'Find the Service Gateway documentation.'));
+assert.ok(!hasCallerEvidence('Actually, how do I get started with RTC?', search.evidence));
+assert.ok(searchUsesClarification('iOS.', 'Agora RTC SDK iOS quickstart'));
+assert.ok(!searchUsesClarification('Service Gateway.', 'Agora RTC SDK iOS quickstart'));
+assert.ok(!searchUsesClarification('This is a long unrelated answer', 'This is a long unrelated answer'));
 assert.equal(readSupportDecision('{"action":"answer","text":"An answer","references":[]}'), undefined);
 assert.equal(readSupportDecision('{"action":"answer","text":"Read https://example.com","references":[1]}'), undefined);
 assert.equal(readSupportDecision('An unstructured reply'), undefined);

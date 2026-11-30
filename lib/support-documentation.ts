@@ -3,7 +3,26 @@ export type DocumentationResult =
   | { status: 'matched'; documents: SupportDocument[] }
   | { status: 'no_match' | 'unavailable' };
 
-export const SUPPORT_RESPONSE_FORMAT = {
+export function isDocumentationFacet(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,79}$/.test(value);
+}
+
+function documentationWords(value: string): string {
+  return (value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
+}
+
+export function productOverviewQuery(product: string): string {
+  return product.replaceAll('-', ' ') + ' overview';
+}
+
+const restPathParameter = /(?<=\/)\{([a-z][a-z0-9_]*)\}(?=\/|[\s.,)`]|$)/gi;
+
+export function speakableDocumentationText(text: string): string {
+  return text.replace(restPathParameter, (_, parameter: string) =>
+    parameter.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ').replace(/^appid$/i, 'app ID'));
+}
+
+export const supportResponseFormat = (products: readonly string[]) => ({
   type: 'json_schema',
   json_schema: {
     name: 'agora_support_decision',
@@ -12,21 +31,25 @@ export const SUPPORT_RESPONSE_FORMAT = {
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: { type: 'string', enum: ['search', 'ask', 'reply', 'answer', 'redirect', 'follow_up'] },
+        action: { type: 'string', enum: ['search', 'ask', 'reply', 'answer', 'ignore', 'redirect', 'follow_up'] },
         query: {
           type: ['string', 'null'],
-          description: 'One short English documentation search. Include the relevant product, platform, and task or exact method name. Null for other decisions.',
+          description: 'One short English documentation search. Include the product and task, particularly when no product facet is available. Null for other decisions.',
         },
+        request: { type: ['string', 'null'], description: 'The caller’s complete documentation request, resolved from conversation context. Only for search.' },
+        evidence: { type: ['string', 'null'], description: 'Quote the words in the latest caller utterance that express the request, follow-up, or answer to your question. Only for search.' },
+        product: { type: ['string', 'null'], enum: [...products, null], description: 'Documentation index product facet when applicable. Null when uncertain or cross-product.' },
+        overview: { type: ['boolean', 'null'], description: 'True for the product documentation entry point without a specific operation or issue. Only for search.' },
         newIssue: { type: ['boolean', 'null'], description: 'True for a different support problem, false for the same problem, and null outside a search.' },
         code: { type: ['string', 'null'], description: 'Exact numeric error code for an error lookup, otherwise null.' },
         text: { type: ['string', 'null'], description: 'Short plain speech, or null for search. Do not include links, URLs, code fences, or curly braces. Put citations only in references.' },
         references: { type: 'array', items: { type: 'integer' }, description: 'Applicable document numbers for answer, otherwise empty.' },
         caseDetails: { type: ['string', 'null'], description: 'Case details marker after a failed lookup or for follow_up, otherwise null.' },
       },
-      required: ['action', 'query', 'newIssue', 'code', 'text', 'references', 'caseDetails'],
+      required: ['action', 'query', 'request', 'evidence', 'product', 'overview', 'newIssue', 'code', 'text', 'references', 'caseDetails'],
     },
   },
-};
+});
 
 export const DOC_RESULT_PREFIX = 'Application documentation result: ';
 
@@ -78,29 +101,57 @@ export function matchDocumentation(raw: string, code = ''): DocumentationResult 
   }
 }
 
+export type DocumentationSearch = {
+  action: 'search'; query: string; request: string; evidence: string;
+  product?: string; overview?: boolean; code?: string; newIssue?: boolean;
+};
+
+export function hasCallerEvidence(text: string, evidence: string): boolean {
+  const quote = documentationWords(evidence);
+  return Boolean(quote) && ` ${documentationWords(text)} `.includes(` ${quote} `);
+}
+
+export function searchUsesClarification(text: string, query: string): boolean {
+  const answer = documentationWords(text);
+  return Boolean(answer) && answer.split(' ').length <= 4 && hasCallerEvidence(query, answer);
+}
+
 export type SupportDecision =
-  | { action: 'search'; query: string; code?: string; newIssue?: boolean }
+  | DocumentationSearch
+  | { action: 'ignore' }
   | { action: 'ask' | 'redirect' | 'follow_up'; text: string; caseDetails?: string }
   | { action: 'reply'; text: string }
   | { action: 'answer'; text: string; references: number[] };
 
-export function readSupportDecision(text: string): SupportDecision | undefined {
+export function readSupportDecision(text: string, afterLookup = false): SupportDecision | undefined {
   try {
     const value = JSON.parse(text);
-    if (value?.action === 'search' && typeof value.query === 'string' && value.query.trim().length > 0
-      && value.query.length <= 180 && !/[{}\r\n]/.test(value.query)
+    const product = isDocumentationFacet(value?.product) ? value.product : undefined;
+    const query = typeof value?.query === 'string' ? value.query.trim() : '';
+    const search = query || (value?.overview === true && product ? productOverviewQuery(product) : '');
+    if (value?.action === 'search' && search && search.length <= 180 && !/[{}\r\n]/.test(search)
+      && typeof value.request === 'string' && value.request.trim() && value.request.length <= 300
+      && typeof value.evidence === 'string' && value.evidence.trim() && value.evidence.length <= 300
+      && (value.product == null || isDocumentationFacet(value.product))
       && (value.code == null || (typeof value.code === 'string' && /^-?\d{1,8}$/.test(value.code)))) {
       return {
         action: 'search',
-        query: value.query.trim(),
+        query: search,
+        request: value.request.trim(),
+        evidence: value.evidence.trim(),
+        ...(product ? { product } : {}),
+        ...(typeof value.overview === 'boolean' ? { overview: value.overview } : {}),
         ...(value.code ? { code: value.code } : {}),
         ...(typeof value.newIssue === 'boolean' ? { newIssue: value.newIssue } : {}),
       };
     }
-    if (typeof value?.text !== 'string' || !value.text.trim() || value.text.length > 1000
-      || /https?:\/\/|[{}]|\x60{3}/i.test(value.text)) return;
+    if (value?.action === 'ignore') return { action: 'ignore' };
+    if (typeof value?.text !== 'string' || !value.text.trim() || value.text.length > 1000) return;
+    const sourced = value.action === 'answer' || (afterLookup && value.action === 'reply');
+    const validatedText = sourced ? speakableDocumentationText(value.text) : value.text;
+    if (/https?:\/\/|[{}]|\x60{3}/i.test(validatedText)) return;
     const spoken = value.text.trim();
-    if (value.action === 'answer' && Array.isArray(value.references)
+    if (sourced && Array.isArray(value.references)
       && value.references.length > 0 && value.references.length <= 3 && value.references.every(Number.isSafeInteger)) {
       return { action: 'answer', text: spoken, references: value.references };
     }
