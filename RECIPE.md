@@ -2,17 +2,17 @@
 
 ## 1. Overview
 
-Get help with product or service questions, troubleshooting, returns and order concerns. The assistant follows the caller's question without assuming a particular brand or product. The assistant can record a simulated case and follow-up window after the caller confirms by voice. Saved cases can be retrieved and rescheduled by number in the same browser. Use sample details. Real orders, callbacks, payments, shipments and account changes require the provider’s official support channels.
+Ask what Agora products support, get integration guidance, or troubleshoot an SDK or API error in a live voice conversation. The assistant asks for details such as the platform or error message when they affect the answer, searches official Agora documentation, and shows relevant references in the transcript.
+
+If an issue needs follow-up, you can save a simulated support case in the same browser. Use sample details and leave out credentials and private project data.
 
 ## 2. Try the Demo
 
-Run the app using [local setup](README.md#run-it). Choose `Start customer support`, allow microphone access and try:
+Open the [live demo](https://agora-customer-support-assistant-de.vercel.app/) or follow the [local setup](README.md#run-locally). Choose `Start customer support`, allow microphone access, and try:
 
-- My headphones will not connect. I already tried restarting them.
-- An item is missing from my delivery. What should I tell the seller?
-- How do I find out whether I can return a product?
-- My order says delivered, but I have not received it.
-- I have a question about a charge on my subscription.
+- What languages does Agora's real-time speech-to-text support?
+- I already use Agora RTC in a web app. How do I add real-time captions?
+- My Agora Web SDK app joins a channel, but remote audio is silent. What should I check first?
 
 If a problem still needs follow-up, say “schedule a follow-up,” then “confirm” after the readback. Say “check case” followed by all six digits in a later conversation. Say “reschedule” after finding a case, or use the calendar link on its receipt.
 
@@ -45,9 +45,9 @@ Create .env.local from env.local.example only when absent, fill the two required
 
 ## 6. How It Works
 
-The start action requests a combined RTC/RTM token and starts the managed Agent with only requester_id and channel_name. The assistant follows lib/agent-config.ts. No business session is created before voice startup, and legacy tool environment variables cannot enable business operations.
+The start action requests a combined RTC/RTM token and starts the managed Agent. The assistant follows `lib/agent-config.ts`. The application looks up official Agora documentation for product-specific questions and displays links to the sources used in the answer.
 
-See [current capabilities](README.md#what-you-can-do) for the conversation boundary and [verification guidance](AGENTS.md#verification-and-maintenance) for checks.
+See [current capabilities](README.md#how-it-works) for the conversation boundary and [verification guidance](AGENTS.md#verification-and-maintenance) for checks.
 
 Each session ends automatically after 10 minutes; choose Start again to continue.
 
@@ -57,7 +57,7 @@ Edit lib/agent-config.ts for the role, workflow, greeting and static public refe
 
 ## 8. Deployment & Validation
 
-Follow [deployment instructions](README.md#deployment). Run pnpm run verify; run pnpm run verify:docker separately when checking the container. Supply the public App ID at build and runtime and keep the App Certificate server-only.
+Follow [deployment instructions](README.md#deploy-to-vercel). Run pnpm run verify; run pnpm run verify:docker separately when checking the container. Supply the public App ID at build and runtime and keep the App Certificate server-only.
 
 Mocked startup and build checks do not establish real speech quality or hosted connectivity. Verify actual two-way speech, transcript, interruptions, error handling and clean stop with real project credentials.
 
