@@ -51,6 +51,67 @@ async function verify() {
     assert.equal(writes, 0);
     naturalRequest.stop();
   }
+  for (const [phrase, reply] of [
+    ['Show me the ticket.', /draft.*headphones/i],
+    ['Show me the calendar.', /proposed follow-up.*March 9/i],
+    ['\u8ba9\u6211\u770b\u5230 ticket', /draft.*headphones/i],
+    ['\u8ba9\u6211\u770b\u5230 Calendar', /proposed follow-up.*March 9/i],
+  ] as const) {
+    const call = startCall();
+    await call.userTurn('My headphones will not charge.');
+    await call.userTurn('Create a ticket');
+    const proposal = speech.at(-1)!;
+    call.agentTurn(proposal);
+    assert.equal(call.handlesCommand(phrase), true, phrase);
+    await call.userTurn(phrase);
+    assert.match(speech.at(-1)!, reply);
+    assert.equal(writes, 0);
+    await call.userTurn('confirm');
+    assert.equal(writes, 1);
+    assert.deepEqual(readSupportCases(storage)[0].steps, []);
+    call.stop();
+    storage.clear();
+    writes = 0;
+  }
+  const withoutTicket = startCall();
+  for (const phrase of ['Show me the ticket', 'Show me the calendar']) {
+    assert.equal(withoutTicket.handlesCommand(phrase), true);
+    await withoutTicket.userTurn(phrase);
+    assert.match(speech.at(-1)!, /six-digit case number/i);
+  }
+  assert.equal(writes, 0);
+  withoutTicket.stop();
+
+  const draftChanges = startCall();
+  await draftChanges.userTurn('My speakers keep disconnecting.');
+  await draftChanges.userTurn('Create a ticket');
+  await draftChanges.userTurn('Add that to the ticket');
+  await draftChanges.userTurn('Skip that');
+  assert.match(speech.at(-1)!, /draft is ready for your review/i);
+  const beforeEscalation = speech.at(-1);
+  await draftChanges.offerFollowUp(
+    ['RTC timeout', 'RTC reconnect', 'RTC state'],
+    '{CASE|RTC|A separate issue||}',
+  );
+  assert.equal(speech.at(-1), beforeEscalation);
+  await draftChanges.userTurn('Change the follow-up time');
+  assert.match(speech.at(-1)!, /March 10.*say confirm to save/i);
+  draftChanges.agentTurn(speech.at(-1)!);
+  await draftChanges.userTurn('Show me the calendar');
+  assert.match(speech.at(-1)!, /proposed follow-up.*March 10/i);
+  await draftChanges.userTurn('Show me the recorded issue');
+  assert.match(speech.at(-1)!, /draft.*speakers/i);
+  assert.equal(writes, 0);
+  await draftChanges.userTurn('confirm');
+  assert.equal(writes, 1);
+  const [changedDraft] = readSupportCases(storage);
+  assert.equal(changedDraft.issue, 'My speakers keep disconnecting.');
+  assert.deepEqual(changedDraft.steps, []);
+  assert.equal(changedDraft.startsAt, availableWindows(now)[1]);
+  draftChanges.stop();
+  storage.clear();
+  writes = 0;
+
   const presence = startCall();
   assert.equal(presence.handlesCommand('How do I create a ticket?'), false);
   assert.equal(presence.handlesCommand('I do not want to create a ticket.'), false);
@@ -66,7 +127,7 @@ async function verify() {
   await first.userTurn('yes');
   assert.equal(writes, 0);
   first.agentTurn(speech.at(-1)!);
-  await first.userTurn('Actually the charging port is loose.');
+  await first.userTurn('Change the ticket issue to the charging port is loose.');
   await first.userTurn('confirm');
   assert.equal(writes, 0);
   first.agentTurn(speech.at(-1)!);
@@ -77,6 +138,57 @@ async function verify() {
   assert.equal(original.issue, 'the charging port is loose.');
   assert.equal(followUpStatus(original, Date.parse(original.startsAt)), 'Follow-up window in progress');
   assert.equal(followUpStatus(original, Date.parse(original.endsAt)), 'Follow-up window passed');
+  const multitask = startCall();
+  await multitask.userTurn('My speakers keep disconnecting.');
+  await multitask.userTurn('Create a ticket');
+  multitask.agentTurn(speech.at(-1)!);
+  const previousReply = speech.at(-1);
+  for (const phrase of [
+    'I swapped the cable while troubleshooting.',
+    'Who receives this ticket?',
+    'Why does the endpoint on ticket ' + original.id + ' return HTTP 400?',
+    'Wait.',
+    'Wait a second.',
+  ]) {
+    assert.equal(multitask.handlesCommand(phrase), false, phrase);
+    await multitask.userTurn(phrase);
+    assert.equal(speech.at(-1), previousReply);
+  }
+  const missingId = original.id === 'CS-000000' ? 'CS-999999' : 'CS-000000';
+  await multitask.userTurn('Check ticket ' + missingId);
+  assert.match(speech.at(-1)!, /could not find that case/i);
+  await multitask.userTurn('Check ticket ' + original.id);
+  assert.match(speech.at(-1)!, /charging port is loose/i);
+  await multitask.userTurn('Show me the ticket');
+  assert.match(speech.at(-1)!, /draft.*speakers/i);
+  await multitask.userTurn('Change the ticket issue');
+  assert.match(speech.at(-1)!, /what should the ticket say the issue is/i);
+  await multitask.userTurn('The speakers disconnect during calls.');
+  assert.match(speech.at(-1)!, /speakers disconnect during calls.*say confirm to save/i);
+  await multitask.userTurn('Could you add that to the ticket?');
+  assert.match(speech.at(-1)!, /what should i add/i);
+  await multitask.userTurn('confirm');
+  assert.equal(writes, 1);
+  await multitask.userTurn('I tried a different cable.');
+  assert.match(speech.at(-1)!, /different cable.*say confirm to save/i);
+  assert.equal(writes, 1);
+  multitask.agentTurn(speech.at(-1)!);
+  await multitask.userTurn('confirm');
+  assert.equal(writes, 2);
+  assert.deepEqual(readSupportCases(storage)[0].steps, ['I tried a different cable.']);
+  assert.equal(readSupportCases(storage)[0].issue, 'The speakers disconnect during calls.');
+  multitask.stop();
+  values.set(SUPPORT_STORAGE_KEY, JSON.stringify([original]));
+  writes = 1;
+  const cancelled = startCall();
+  await cancelled.userTurn('My speaker is distorted.');
+  await cancelled.userTurn('Create a ticket');
+  cancelled.agentTurn(speech.at(-1)!);
+  await cancelled.userTurn('Cancel the ticket');
+  await cancelled.userTurn('confirm');
+  assert.equal(writes, 1);
+  cancelled.stop();
+
   const escalation = startCall();
   await escalation.userTurn('The Agora Web SDK reports an error.');
   await escalation.offerFollowUp(
@@ -98,6 +210,9 @@ async function verify() {
   const later = startCall();
   await later.userTurn('Check case ' + original.id);
   assert.match(speech.at(-1)!, /charging port is loose.*window passed.*reschedule/i);
+  await later.userTurn('Show me the calendar');
+  assert.match(speech.at(-1)!, /saved follow-up.*Add to Google Calendar/i);
+  assert.equal(writes, 1);
   await later.userTurn('reschedule');
   later.agentTurn(speech.at(-1)!);
   await later.userTurn('confirm');

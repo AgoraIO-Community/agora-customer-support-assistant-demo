@@ -481,7 +481,7 @@ export default function ConversationComponent({
               round = supportWorkflow.handlesCommand(item.text)
                 ? undefined
                 : { callerText: item.text, followsClarification: awaitingClarification, documents: new Map(), excludedLinks: lastCitation?.excludedLinks ?? new Set() };
-              awaitingClarification = false;
+              if (round) awaitingClarification = false;
               const uid = item.uid === '0' ? client.uid : item.uid;
               latestUserMessageId = `${Number(uid) || 0}-${item.turn_id}`;
               void supportWorkflow.userTurn(item.text);
@@ -504,8 +504,12 @@ export default function ConversationComponent({
               }
               if (decision.action === 'follow_up' && !round.search) {
                 finishRound();
-                if (decision.caseDetails) supportWorkflow.agentTurn(decision.caseDetails);
-                void supportWorkflow.userTurn('schedule a follow-up');
+                if (supportWorkflow.hasPendingCase()) {
+                  void speak('A ticket draft is already in progress. What would you like to check?').catch(() => {});
+                } else {
+                  if (decision.caseDetails) supportWorkflow.agentTurn(decision.caseDetails);
+                  void supportWorkflow.userTurn('schedule a follow-up');
+                }
                 continue;
               }
               if (!round.status) {
@@ -583,9 +587,10 @@ export default function ConversationComponent({
               }
               finishRound();
               if (previousSearch) unsuccessfulQueries.push(previousSearch.query);
-              if (unsuccessfulQueries.length >= 3) {
-                void supportWorkflow.offerFollowUp(unsuccessfulQueries, decision.action === 'ask' ? decision.caseDetails : undefined);
-                unsuccessfulQueries = [];
+              const queries = unsuccessfulQueries;
+              if (queries.length >= 3) unsuccessfulQueries = [];
+              if (queries.length >= 3 && !supportWorkflow.hasPendingCase()) {
+                void supportWorkflow.offerFollowUp(queries, decision.action === 'ask' ? decision.caseDetails : undefined);
               } else {
                 awaitingClarification = decision.action === 'ask';
                 void speak(decision.action === 'ask'

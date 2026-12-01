@@ -22,7 +22,44 @@ function cleanSpeech(text: string) {
   return text.trim().replace(/[.!?,\u3002\uff01\uff1f\uff0c]+$/g, '').toLowerCase();
 }
 
-const lookup = /\b(?:check|look up|find|status|track)\b.{0,45}\b(?:case|ticket)\b/;
+const requestPrefix = /^(?:please )?(?:(?:can|could|would) you )?/i;
+const lookup = /^(?:(?:check|look up|find|track|show me) (?:the |my )?(?:status (?:of|for) (?:the |my )?)?(?:support )?(?:case|ticket)|(?:case|ticket) status)(?: number)?(?: please)?$/;
+const caseNumber = /(?:c\s*[.-]?\s*s[ :.-]*|(?:number[ :.-]+)?)(?:\d+|zero|oh|one|two|three|four|five|six|seven|eight|nine)(?:[ ,.-]+(?:\d+|zero|oh|one|two|three|four|five|six|seven|eight|nine))*$/;
+const showTicket = /^(?:(?:show me|let me (?:see|view)) (?:the |my |current )?(?:ticket|case|ticket draft|case draft|ticket details|case details|reported issue|recorded issue)|(?:\u8bf7|\u5e2e\u6211)?(?:\u8ba9\u6211\u770b\u5230|\u7ed9\u6211\u770b|\u67e5\u770b)(?:\u4e00\u4e0b)?\s*(?:ticket|\u5de5\u5355)(?:\u8349\u7a3f)?)(?: please)?$/;
+const showCalendar = /^(?:(?:show me|let me (?:see|view)) (?:the |my |current )?(?:calendar|follow[- ]?up (?:time|window))|(?:\u8bf7|\u5e2e\u6211)?(?:\u8ba9\u6211\u770b\u5230|\u7ed9\u6211\u770b|\u67e5\u770b)(?:\u4e00\u4e0b)?\s*(?:calendar|\u65e5\u5386|\u8ddf\u8fdb\u65f6\u95f4))(?: please)?$/;
+
+function caseLookup(text: string) {
+  const command = text.replace(requestPrefix, '').replace(/ please$/, '');
+  if (lookup.test(command)) return {};
+  const number = command.match(caseNumber);
+  if (!number || number.index === undefined) return;
+  const prefix = command.slice(0, number.index).trimEnd();
+  if (prefix && !lookup.test(prefix)) return;
+  const id = spokenCaseId('case ' + number[0]) ?? spokenCaseId(number[0]);
+  if (id) return { id };
+}
+
+const appendToCase = /^add (.+) to (?:the |my |this )?(?:case|ticket)(?: draft)?[.!]?$/i;
+const caseEdit = /^(?:(?:add to|update|edit|change|correct) (?:the |my |this )?(?:case|ticket)(?: draft)?(?: (?:issue|description))?|(?:add|include) (?:it|that|this|the last detail|what i just said) (?:to|in) (?:the |my |this )?(?:case|ticket))$/;
+const issueEdit = /^(?:update|edit|change|correct) (?:the |my |this )?(?:case|ticket)(?: draft)? (?:issue|description)$/;
+const caseChange = /^(?:change|correct|update) (?:the |my |this )?(?:case|ticket)(?: draft)? (?:issue|description) to (.+)$/i;
+const addDetail = /^(?:add to (?:the |my |this )?(?:case|ticket)(?: draft)?[:,]?\s+)(.+)$/i;
+const unclearDetail = /^(?:it|that|this|that too|the last detail|what i just said)[.!]?$/i;
+const informationQuestion = /[?\uff1f]\s*$|^(?:who|what|where|when|why|how|which|can|could|would|should|is|are|do|does|did|will)\b/i;
+const detailReply = /^(?:i|we|my|our|the|it)\b/i;
+const pause = /^(?:wait(?: a (?:second|minute|moment))?|hold on|give me a (?:second|minute|moment)|(?:let me|i need time to) think)$/;
+
+function requestedEdit(transcript: string) {
+  const request = transcript.trim().replace(requestPrefix, '').replace(/[?？]$/, '');
+  const correction = request.match(caseChange)?.[1];
+  if (correction) return { kind: 'issue' as const, detail: correction };
+  const detail = request.match(appendToCase)?.[1] ?? request.match(addDetail)?.[1];
+  if (detail && !unclearDetail.test(detail)) return { kind: 'detail' as const, detail };
+  const normalized = cleanSpeech(request);
+  if (issueEdit.test(normalized)) return { kind: 'clarify' as const, field: 'issue' as const };
+  if (detail || caseEdit.test(normalized)) return { kind: 'clarify' as const, field: 'detail' as const };
+}
+
 const schedule = /^(?:please )?(?:(?:can|could|would) you )?(?:schedule|set up|book)(?: me)? (?:a |the )?follow[- ]?up(?: please)?$/;
 const createTicket = /^(?:please |(?:can|could|would) (?:you|i|we) |i (?:want|need|would like) to |i(?:'d|’d) like to |so you (?:kinda |can )?)*(?:help me (?:to )?)?(?:create|open|file|raise|submit) (?:a |an |the |my )?(?:support )?(?:case|ticket)(?: for me| please)*$/;
 // Mandarin requests for opening a ticket, including optional "one" and "support".
@@ -32,9 +69,10 @@ const presenceCheck = /^(?:(?:hello|hey)[, ]+)?(?:(?:are you )?(?:still )?(?:the
 function requestsFollowUp(text: string) {
   return schedule.test(text) || createTicket.test(text) || createTicketZh.test(text);
 }
-const reschedule = /^(?:please )?(?:(?:can|could) (?:we|you) )?(?:reschedule(?: (?:it|my follow[- ]?up|the follow[- ]?up))?|(?:give me |try )?another (?:time|slot)|(?:choose|pick) (?:a )?different (?:time|slot))(?: please)?$/;
-const confirm = /^(?:\u786e\u8ba4(?:\u4fdd\u5b58)?|\u597d\u7684?|\u53ef\u4ee5|confirm(?: it| please)?|yes(?: please|,? confirm|,? please confirm|,? go ahead)?|go ahead(?: and (?:save|submit)(?: it)?)?)$/;
-const cancel = /^(?:\u53d6\u6d88|\u4e0d\u7528|\u4e0d\u8981\u4fdd\u5b58|cancel(?: it| that)?|no(?: thanks)?|never mind|stop|wait|do not save|don't save)$/;
+const reschedule = /^(?:please )?(?:(?:can|could) (?:we|you) )?(?:change (?:the |my )?follow[- ]?up (?:time|window)|reschedule(?: (?:it|my follow[- ]?up|the follow[- ]?up))?|(?:give me |try )?another (?:time|slot)|(?:choose|pick) (?:a )?different (?:time|slot))(?: please)?$/;
+const confirm = /^(?:\u786e\u8ba4(?:\u4fdd\u5b58)?|\u597d\u7684?|\u53ef\u4ee5|confirm(?: it| please| and save| (?:my |the )?(?:ticket|case))?|yes(?: please|,? confirm|,? please confirm|,? go ahead)?|go ahead(?: and (?:save|submit)(?: it)?)?|(?:save|submit) (?:the |my |this )?(?:ticket|case))$/;
+const abandonEdit = /^(?:no(?: thanks)?|never mind|skip (?:it|that)|do not add it|don't add it)$/;
+const cancel = /^(?:\u53d6\u6d88|\u4e0d\u7528|\u4e0d\u8981\u4fdd\u5b58|cancel(?: it| that| (?:the |my |this )?(?:ticket|case))?|no(?: thanks)?|never mind|stop|do not save|don't save)$/;
 
 export function createSupportWorkflow(options: {
   storage: () => Storage;
@@ -60,6 +98,7 @@ export function createSupportWorkflow(options: {
   let selected: SupportCase | undefined;
   let draft: CaseDraft | undefined;
   let awaitingIssue = false;
+  let awaitingEditDetail: 'issue' | 'detail' | undefined;
   let heardProposal = false;
   let busy = false;
   let active = true;
@@ -72,7 +111,6 @@ export function createSupportWorkflow(options: {
     try {
       await options.speak(message, confirmation);
     } catch {
-      draft = undefined;
       options.error('The assistant could not speak the update. You can ask again.');
     }
   };
@@ -83,18 +121,20 @@ export function createSupportWorkflow(options: {
     const action = next.previous
       ? 'Change case ' + sayId(next.id) + ' to '
       : 'Save a simulated case for ' + (next.context ? describeCaseContext(next.context) : next.issue) + '. '
-        + (!next.context && next.steps.length ? 'Additional details you shared: ' + next.steps.join('. ') + '. ' : '')
+        + (next.steps.length ? 'Additional details you shared: ' + next.steps.join('. ') + '. ' : '')
         + 'The demo follow-up would be ';
     await speak(action + describeWindow(next.startsAt) + '. Say confirm to save, or say another time.', true);
   };
 
+  const safeCaseDetail = (clean: string) => !(
+    clean.length < (/\p{Script=Han}/u.test(clean) ? 4 : 8) || /\b(?:password|passcode|verification code|social security|credit card|cvv)\b/i.test(clean)
+    || /\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i.test(clean)
+    || /(?:\d[\s-]?){7,}/.test(clean)
+  );
+
   const remember = (text: string) => {
     const clean = text.trim();
-    if (
-      clean.length < (/\p{Script=Han}/u.test(clean) ? 4 : 8) || /\b(?:password|passcode|verification code|social security|credit card|cvv)\b/i.test(clean)
-      || /\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i.test(clean)
-      || /(?:\d[\s-]?){7,}/.test(clean)
-    ) return;
+    if (!safeCaseDetail(clean)) return;
     const corrected = clean.match(/^(?:actually|correction|i meant)[,:\s]+(.+)/i);
     if (!issue || corrected) {
       context = undefined;
@@ -133,35 +173,65 @@ export function createSupportWorkflow(options: {
       await options.speak('I’m here.').catch(() => options.error('The assistant could not speak the update. You can ask again.'));
       return;
     }
-    if (busy) return;
-    const id = spokenCaseId(transcript);
+    if (busy || pause.test(text)) return;
+    const command = text.replace(requestPrefix, '');
+    const lookupRequest = caseLookup(text);
+    const edit = draft ? requestedEdit(transcript) : undefined;
+    const answersEdit = awaitingEditDetail && detailReply.test(text) && !informationQuestion.test(transcript);
     busy = true;
     try {
-      if (id || lookup.test(text)) {
-        draft = undefined;
-        awaitingIssue = false;
-        selected = id ? readSupportCases(options.storage()).find(record => record.id === id) : undefined;
-        if (!selected) {
+      if (!lookupRequest?.id && (showTicket.test(command) || showCalendar.test(command))) {
+        const record = draft ?? selected;
+        if (!record) {
+          await speak('Say check case followed by your six-digit case number first.');
+        } else if (showCalendar.test(command)) {
+          if (!draft && selected) options.saved(selected);
+          await speak((draft ? 'Proposed follow-up: ' : 'Saved follow-up: ') + describeWindow(record.startsAt) + '.'
+            + (draft ? '' : ' Use Add to Google Calendar on the case card to set a reminder.'));
+        } else {
+          if (!draft && selected) options.saved(selected);
+          const details = record.context ? describeCaseContext(record.context) : record.issue;
+          await speak((draft ? 'Ticket draft: ' : 'Saved ticket: ') + details
+            + (record.steps.length ? '. Additional details: ' + record.steps.join('. ') : '')
+            + '. Follow-up: ' + describeWindow(record.startsAt) + '.');
+        }
+        return;
+      }
+      if (lookupRequest) {
+        const { id } = lookupRequest;
+        const found = id ? readSupportCases(options.storage()).find(record => record.id === id) : undefined;
+        if (!draft && !awaitingIssue) selected = found;
+        if (!found) {
           await speak(id
             ? 'I could not find that case in this browser. Check the number and say all six digits.'
             : 'Say your case number beginning with C S, followed by all six digits.');
           return;
         }
-        options.saved(selected);
-        const status = followUpStatus(selected, now().getTime());
-        const offer = status === 'Follow-up window passed'
+        options.saved(found);
+        const status = followUpStatus(found, now().getTime());
+        const offer = !draft && status === 'Follow-up window passed'
           ? ' Say reschedule to pick a new window.' : '';
-        await speak('Case ' + sayId(selected.id) + '. You reported: ' + (selected.context ? describeCaseContext(selected.context) : selected.issue) + '. '
-          + status + '. The simulated window is ' + describeWindow(selected.startsAt) + '.' + offer);
+        await speak('Case ' + sayId(found.id) + '. You reported: ' + (found.context ? describeCaseContext(found.context) : found.issue) + '. '
+          + status + '. The simulated window is ' + describeWindow(found.startsAt) + '.' + offer);
+        return;
+      }
+      if (awaitingEditDetail && abandonEdit.test(text)) {
+        awaitingEditDetail = undefined;
+        await speak('Okay. The draft is ready for your review.');
         return;
       }
       if (cancel.test(text) && (draft || awaitingIssue)) {
         draft = undefined;
         awaitingIssue = false;
+        awaitingEditDetail = undefined;
         await speak('Okay. I left your saved cases as they were.');
         return;
       }
       if (confirm.test(text) && draft) {
+        if (awaitingEditDetail) {
+          await speak('Tell me the change you want, or say skip that to return to the draft.');
+          return;
+        }
         if (!heardProposal) {
           await propose(draft);
           return;
@@ -195,6 +265,7 @@ export function createSupportWorkflow(options: {
         return;
       }
       if (reschedule.test(text)) {
+        awaitingEditDetail = undefined;
         const candidate = draft ?? (selected && { ...selected, previous: selected });
         if (!candidate) {
           await speak('Say the case number you want to reschedule first.');
@@ -208,20 +279,51 @@ export function createSupportWorkflow(options: {
         return;
       }
       if (requestsFollowUp(text)) {
-        if (draft) await propose(draft);
+        if (draft) {
+          awaitingEditDetail = undefined;
+          await propose(draft);
+        }
         else await start();
         return;
       }
       if (confirm.test(text) || cancel.test(text)) return;
+      if (draft) {
+        if (draft.previous) {
+          if (edit) await speak('For this saved case you can change the follow-up time. Say reschedule to choose another window.');
+          return;
+        }
+        if (edit?.kind === 'clarify') {
+          awaitingEditDetail = edit.field;
+          await speak(edit.field === 'issue'
+            ? 'What should the ticket say the issue is? Say the corrected description, or say skip that.'
+            : 'What should I add to the ticket? Say the detail, or say skip that.');
+          return;
+        }
+        if (!edit && !answersEdit) {
+          awaitingEditDetail = undefined;
+          return;
+        }
+        const detail = (edit?.detail ?? transcript).trim();
+        if (!safeCaseDetail(detail)) {
+          await speak('Please give a short issue detail without personal or sensitive information.');
+          return;
+        }
+        const field = edit?.kind ?? awaitingEditDetail;
+        awaitingEditDetail = undefined;
+        if (field === 'issue') {
+          await propose({ ...draft, issue: detail.slice(0, 320), context: undefined });
+        } else {
+          const step = detail.slice(0, 160);
+          const nextSteps = draft.steps.includes(step) ? draft.steps : [...draft.steps.slice(-1), step];
+          await propose({ ...draft, steps: nextSteps });
+        }
+        return;
+      }
+      if (awaitingIssue && informationQuestion.test(transcript)) return;
       remember(transcript);
       if (awaitingIssue && issue) {
         awaitingIssue = false;
         await start();
-      } else if (draft && !draft.previous) {
-        await propose({ ...draft, issue: context?.symptom ?? issue, steps, context });
-      } else if (draft) {
-        draft = undefined;
-        await speak('I paused the change. Say reschedule when you are ready to choose another demo window.');
       }
     } catch {
       heardProposal = false;
@@ -236,11 +338,16 @@ export function createSupportWorkflow(options: {
     userTurn,
     handlesCommand(transcript: string) {
       const text = cleanSpeech(transcript);
-      return Boolean(presenceCheck.test(text) || spokenCaseId(transcript) || lookup.test(text) || requestsFollowUp(text) || reschedule.test(text)
-        || awaitingIssue || (draft && (confirm.test(text) || cancel.test(text))));
+      const command = text.replace(requestPrefix, '');
+      return Boolean(presenceCheck.test(text) || showTicket.test(command) || showCalendar.test(command)
+        || caseLookup(text) || requestsFollowUp(text) || reschedule.test(text)
+        || (awaitingIssue && !informationQuestion.test(transcript))
+        || (draft && (confirm.test(text) || cancel.test(text) || requestedEdit(transcript)))
+        || (awaitingEditDetail && (abandonEdit.test(text) || (detailReply.test(text) && !informationQuestion.test(transcript)))));
     },
+    hasPendingCase() { return Boolean(draft || awaitingIssue); },
     async offerFollowUp(queries: string[], caseDetails?: string) {
-      if (!active || busy || draft) return;
+      if (!active || busy || draft || awaitingIssue) return;
       const summary = caseDetails && getCaseContext(caseDetails);
       if (summary) context = summary;
       const lookupSummary = ('Documentation searched: ' + queries.join(', ')).slice(0, 160);
