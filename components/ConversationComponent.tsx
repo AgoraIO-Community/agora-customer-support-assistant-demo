@@ -505,10 +505,6 @@ export default function ConversationComponent({
                 continue;
               }
               if (!round || round.done) continue;
-              if (decision.action === 'ignore') {
-                if (!round.search) finishRound();
-                continue;
-              }
               if (decision.action === 'follow_up' && !round.search) {
                 finishRound();
                 if (supportWorkflow.hasPendingCase()) {

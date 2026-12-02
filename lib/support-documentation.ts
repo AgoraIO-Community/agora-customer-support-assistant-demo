@@ -38,7 +38,7 @@ export const supportResponseFormat = (products: readonly string[]) => ({
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: { type: 'string', enum: ['search', 'correct', 'ask', 'reply', 'answer', 'ignore', 'redirect', 'follow_up'] },
+        action: { type: 'string', enum: ['search', 'correct', 'ask', 'reply', 'answer', 'redirect', 'follow_up'] },
         query: {
           type: ['string', 'null'],
           description: 'One short English documentation search. Include the product and task, particularly when no product facet is available. Null for other decisions. Use with correct when the caller rejects the last supplied sources.',
@@ -132,7 +132,6 @@ export function searchUsesClarification(text: string, query: string): boolean {
 
 export type SupportDecision =
   | DocumentationSearch
-  | { action: 'ignore' }
   | { action: 'ask' | 'redirect' | 'follow_up'; text: string; caseDetails?: string }
   | { action: 'reply'; text: string }
   | { action: 'answer'; text: string; references: number[]; quotes: string[] };
@@ -162,7 +161,6 @@ export function readSupportDecision(text: string): SupportDecision | undefined {
         ...(typeof value.newIssue === 'boolean' ? { newIssue: value.newIssue } : {}),
       };
     }
-    if (value?.action === 'ignore') return { action: 'ignore' };
     if (typeof value?.text !== 'string' || !value.text.trim() || value.text.length > 1000) return;
     const sourced = value.action === 'answer';
     const validatedText = sourced ? speakableDocumentationText(value.text) : value.text;
@@ -198,15 +196,21 @@ export function resolveGroundedSources(
   documents: ReadonlyMap<number, SupportDocument>,
   overview = false,
 ): SupportDocument[] | undefined {
-  if (!decision.references.length || decision.quotes.length !== decision.references.length
-    || new Set(decision.references).size !== decision.references.length) return;
+  const { references, quotes } = decision;
+  if (!references.length || !quotes.length || new Set(references).size !== references.length) return;
+  if (references.length > 1 && quotes.length !== references.length) return;
   const normalize = (text: string) => text.trim().replace(/\s+/g, ' ');
   const sources: SupportDocument[] = [];
-  for (const [index, reference] of decision.references.entries()) {
+  for (const [index, reference] of references.entries()) {
     const source = documents.get(reference);
-    const quote = normalize(decision.quotes[index]).replace(/^["“](.+)["”]$/, '$1').trim();
-    if (!source || quote.length < 12) return;
-    if (!(overview && quote === normalize(source.title)) && !normalize(source.excerpt).includes(quote)) return;
+    if (!source) return;
+    const excerpt = normalize(source.excerpt);
+    const title = normalize(source.title);
+    const sourceQuotes = references.length === 1 ? quotes : [quotes[index]];
+    for (const rawQuote of sourceQuotes) {
+      const quote = normalize(rawQuote).replace(/^["“](.+)["”]$/, '$1').trim();
+      if (quote.length < 12 || !(excerpt.includes(quote) || (overview && quote === title))) return;
+    }
     sources.push(source);
   }
   return sources;

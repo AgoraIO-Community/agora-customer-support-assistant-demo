@@ -64,7 +64,14 @@ const schedule = /^(?:please )?(?:(?:can|could|would) you )?(?:schedule|set up|b
 const createTicket = /^(?:please |(?:can|could|would) (?:you|i|we) |i (?:want|need|would like) to |i(?:'d|’d) like to |so you (?:kinda |can )?)*(?:help me (?:to )?)?(?:create|open|file|raise|submit) (?:a |an |the |my )?(?:support )?(?:case|ticket)(?: for me| please)*$/;
 // Mandarin requests for opening a ticket, including optional "one" and "support".
 const createTicketZh = /^(?:\u8bf7|\u5e2e\u6211|\u6211\u60f3|\u6211\u8981|\u80fd\u4e0d\u80fd|\u53ef\u4ee5)*(?:\u521b\u5efa|\u63d0\u4ea4|\u5f00|\u5efa)(?:\u4e00?\u4e2a)?(?:\u6280\u672f\u652f\u6301|\u6280\u672f|\u5ba2\u670d|\u652f\u6301)?\u5de5\u5355(?:\u5417|\u5427)?$/;
-const presenceCheck = /^(?:(?:hello|hey)[, ]+)?(?:(?:are you )?(?:still )?(?:there|here)|can you hear me|you seem to (?:get|be) lost|\u4f60\u8fd8\u5728\u5417|\u8fd8\u5728\u5417|\u5728\u5417)$/;
+const greeting = /^(?:(?:hello|hi|hey)(?: there)?|(?:please )?say (?:hello|hi)(?: please)?)$/;
+const presenceCheck = /^(?:(?:hello|hi|hey)[\s,.!?]+)?(?:(?:are you )?(?:still )?(?:there|here)|((?:can|could) you (?:still )?hear me)|you seem to (?:get|be) lost|\u4f60\u8fd8\u5728\u5417|\u8fd8\u5728\u5417|\u5728\u5417)(?:[\s,.!?]+(?:please )?say (?:hello|hi)(?: please)?)?$/;
+
+function sessionCheckReply(text: string) {
+  if (greeting.test(text)) return 'Hi! How can I help?';
+  const presence = presenceCheck.exec(text);
+  if (presence) return presence[1] ? 'I’m here. I can hear you.' : 'I’m here.';
+}
 
 function requestsFollowUp(text: string) {
   return schedule.test(text) || createTicket.test(text) || createTicketZh.test(text);
@@ -169,8 +176,9 @@ export function createSupportWorkflow(options: {
   async function userTurn(transcript: string) {
     if (!active) return;
     const text = cleanSpeech(transcript);
-    if (presenceCheck.test(text)) {
-      await options.speak('I’m here.').catch(() => options.error('The assistant could not speak the update. You can ask again.'));
+    const checkReply = sessionCheckReply(text);
+    if (checkReply) {
+      await options.speak(checkReply).catch(() => options.error('The assistant could not speak the update. You can ask again.'));
       return;
     }
     if (busy || pause.test(text)) return;
@@ -339,7 +347,7 @@ export function createSupportWorkflow(options: {
     handlesCommand(transcript: string) {
       const text = cleanSpeech(transcript);
       const command = text.replace(requestPrefix, '');
-      return Boolean(presenceCheck.test(text) || showTicket.test(command) || showCalendar.test(command)
+      return Boolean(sessionCheckReply(text) || showTicket.test(command) || showCalendar.test(command)
         || caseLookup(text) || requestsFollowUp(text) || reschedule.test(text)
         || (awaitingIssue && !informationQuestion.test(transcript))
         || (draft && (confirm.test(text) || cancel.test(text) || requestedEdit(transcript)))

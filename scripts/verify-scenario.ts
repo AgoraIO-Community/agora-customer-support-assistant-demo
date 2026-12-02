@@ -1,4 +1,4 @@
-import { findProductOverview, quickstartQuery, correctDocumentationSearch, documentationCandidates, refineDocumentationSearch, resolveGroundedSources, hasCallerEvidence, readSupportDecision, matchDocumentation, searchUsesClarification, speakableDocumentationText } from '../lib/support-documentation';
+import { findProductOverview, quickstartQuery, correctDocumentationSearch, documentationCandidates, refineDocumentationSearch, resolveGroundedSources, hasCallerEvidence, readSupportDecision, supportResponseFormat, matchDocumentation, searchUsesClarification, speakableDocumentationText } from '../lib/support-documentation';
 import { getCaseContext } from '../lib/support-cases';
 import { getSupportMessageParts } from '../lib/support-message-format';
 import { parseDocumentReferences } from '../lib/document-references';
@@ -75,7 +75,8 @@ assert.equal(readSupportDecision(JSON.stringify({ ...search, evidence: '' })), u
 assert.equal(readSupportDecision(JSON.stringify({ ...search, product: 'invalid facet\n' })), undefined);
 assert.deepEqual(readSupportDecision(JSON.stringify({ ...search, product: 'new-index-facet' })), { ...search, product: 'new-index-facet' });
 assert.deepEqual(readSupportDecision(JSON.stringify({ ...search, product: 'cloud-recording-rest' })), { ...search, product: 'cloud-recording-rest' });
-assert.deepEqual(readSupportDecision('{"action":"ignore","text":null}'), { action: 'ignore' });
+assert.ok(!supportResponseFormat([]).json_schema.schema.properties.action.enum.includes('ignore'));
+assert.equal(readSupportDecision('{"action":"ignore","text":"Hello!"}'), undefined);
 assert.ok(hasCallerEvidence('Detailed documentation.', search.evidence));
 assert.ok(hasCallerEvidence('iOS.', 'iOS'));
 assert.ok(hasCallerEvidence('Headline one. Can you find the Recording quickstart? Headline two.', 'Can you find the Recording quickstart?'));
@@ -135,6 +136,18 @@ assert.deepEqual(documentationCandidates({
 const activeCandidates = new Map([[2, replacement]]);
 const grounded = { action: 'answer' as const, text: 'Initialize the SDK client.', references: [2], quotes: [replacement.excerpt] };
 assert.deepEqual(resolveGroundedSources(grounded, activeCandidates), [replacement]);
+const consoleSource = {
+  title: 'Console overview', href: 'https://docs.agora.io/en/introduction/console-setup',
+  section: 'Credentials',
+  excerpt: 'Select Manage credentials on the project card. Select the copy icon next to App ID.',
+};
+const consoleSources = new Map([[1, consoleSource]]);
+const consoleAnswer = {
+  action: 'answer' as const, text: 'Open Manage credentials and copy the App ID.', references: [1],
+  quotes: ['Select Manage credentials on the project card.', 'Select the copy icon next to App ID.'],
+};
+assert.deepEqual(resolveGroundedSources(consoleAnswer, consoleSources), [consoleSource]);
+assert.equal(resolveGroundedSources({ ...consoleAnswer, quotes: [...consoleAnswer.quotes, 'An unsupported third quote.'] }, consoleSources), undefined);
 assert.deepEqual(resolveGroundedSources({ ...grounded, quotes: ['“' + replacement.excerpt + '”'] }, activeCandidates), [replacement]);
 assert.equal(resolveGroundedSources({ ...grounded, references: [1] }, activeCandidates), undefined);
 assert.equal(resolveGroundedSources({ ...grounded, quotes: [priorSource.excerpt] }, activeCandidates), undefined);
