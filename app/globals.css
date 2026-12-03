@@ -94,6 +94,13 @@ button:disabled {
   color: var(--muted-foreground);
   margin-top: 8px;
 }
+.demo-session-heading-with-action {
+  margin-bottom: 12px;
+}
+.demo-session-heading-action {
+  flex-shrink: 0;
+  margin-bottom: 20px;
+}
 .demo-session-feedback {
   display: grid;
   gap: 12px;
@@ -536,6 +543,14 @@ button:disabled {
         env(safe-area-inset-bottom, 0px)
     );
   }
+  .demo-session:has(> .demo-transcript-host) {
+    height: auto;
+    min-height: var(--demo-session-height);
+  }
+  .demo-transcript-host {
+    flex-basis: 0px;
+    min-height: 11rem;
+  }
   .demo-session-heading {
     flex-shrink: 0;
   }
@@ -977,7 +992,8 @@ button:disabled {
 }
 
 .support-receipts { display: grid; gap: 12px; max-width: 540px; margin-block-start: 24px; }
-.demo-conversation .support-receipts { margin-block-start: 0; }
+.demo-conversation .support-receipts,
+.support-history-dialog .support-receipts { margin-block-start: 0; }
 .support-receipts h2 { font-size: 14px; line-height: 1.5; font-weight: 500; color: var(--muted-foreground); }
 .support-receipts h2, .support-receipt h3, .support-receipt p, .support-receipt dl, .support-receipt dd { margin: 0; }
 .support-receipt {

@@ -84,7 +84,7 @@ const cancel = /^(?:\u53d6\u6d88|\u4e0d\u7528|\u4e0d\u8981\u4fdd\u5b58|cancel(?:
 export function createSupportWorkflow(options: {
   storage: () => Storage;
   speak: (text: string, confirmation?: boolean) => Promise<void>;
-  saved: (record: SupportCase) => void;
+  saved: (record: SupportCase, messageId: string) => void;
   error: (message: string) => void;
   now?: () => Date;
   commit?: (draft: CaseDraft) => Promise<SupportCase>;
@@ -173,7 +173,7 @@ export function createSupportWorkflow(options: {
     });
   };
 
-  async function userTurn(transcript: string) {
+  async function userTurn(transcript: string, messageId = '') {
     if (!active) return;
     const text = cleanSpeech(transcript);
     const checkReply = sessionCheckReply(text);
@@ -193,11 +193,11 @@ export function createSupportWorkflow(options: {
         if (!record) {
           await speak('Say check case followed by your six-digit case number first.');
         } else if (showCalendar.test(command)) {
-          if (!draft && selected) options.saved(selected);
+          if (!draft && selected) options.saved(selected, messageId);
           await speak((draft ? 'Proposed follow-up: ' : 'Saved follow-up: ') + describeWindow(record.startsAt) + '.'
             + (draft ? '' : ' Use Add to Google Calendar on the case card to set a reminder.'));
         } else {
-          if (!draft && selected) options.saved(selected);
+          if (!draft && selected) options.saved(selected, messageId);
           const details = record.context ? describeCaseContext(record.context) : record.issue;
           await speak((draft ? 'Ticket draft: ' : 'Saved ticket: ') + details
             + (record.steps.length ? '. Additional details: ' + record.steps.join('. ') : '')
@@ -215,7 +215,7 @@ export function createSupportWorkflow(options: {
             : 'Say your case number beginning with C S, followed by all six digits.');
           return;
         }
-        options.saved(found);
+        options.saved(found, messageId);
         const status = followUpStatus(found, now().getTime());
         const offer = !draft && status === 'Follow-up window passed'
           ? ' Say reschedule to pick a new window.' : '';
@@ -267,7 +267,7 @@ export function createSupportWorkflow(options: {
           selected, ...latest.filter(item => item.id !== selected?.id),
         ]));
         draft = undefined;
-        options.saved(selected);
+        options.saved(selected, messageId);
         await speak('Demo case ' + sayId(selected.id) + ' was saved in this browser. '
           + 'The simulated follow-up window is ' + describeWindow(selected.startsAt) + '.');
         return;

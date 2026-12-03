@@ -16,7 +16,7 @@ const storage: Storage = {
 let now = new Date('2026-03-06T21:00:00.000Z');
 const speech: string[] = [];
 let writes = 0;
-function startCall() {
+function startCall(overrides: Partial<Parameters<typeof createSupportWorkflow>[0]> = {}) {
   return createSupportWorkflow({
     storage: () => storage,
     speak: async message => { speech.push(message); },
@@ -29,6 +29,7 @@ function startCall() {
       assert.ok(receipt);
       return receipt;
     },
+    ...overrides,
   });
 }
 
@@ -219,16 +220,31 @@ async function verify() {
   first.stop();
 
   now = new Date('2026-03-09T20:01:00Z');
-  const later = startCall();
-  await later.userTurn('Check case ' + original.id);
+  const savedMessageIds: string[] = [];
+  const saveReady = Promise.withResolvers<void>();
+  const later = startCall({
+    saved: (_, messageId) => { savedMessageIds.push(messageId); },
+    commit: async draft => {
+      writes++;
+      await saveReady.promise;
+      const receipt = createReceipt(draft, now);
+      assert.ok(receipt);
+      return receipt;
+    },
+  });
+  await later.userTurn('Check case ' + original.id, 'lookup-message');
   assert.match(speech.at(-1)!, /charging port is loose.*window passed.*reschedule/i);
-  await later.userTurn('Show me the calendar');
+  await later.userTurn('Show me the calendar', 'calendar-message');
   assert.match(speech.at(-1)!, /saved follow-up.*Add to Google Calendar/i);
   assert.equal(writes, 1);
   await later.userTurn('reschedule');
   later.agentTurn(speech.at(-1)!);
-  await later.userTurn('confirm');
+  const pendingSave = later.userTurn('confirm', 'confirm-message');
   assert.equal(writes, 2);
+  await later.userTurn('I have another question.', 'later-message');
+  saveReady.resolve();
+  await pendingSave;
+  assert.deepEqual(savedMessageIds, ['lookup-message', 'calendar-message', 'confirm-message']);
   const records = readSupportCases(storage);
   assert.equal(records.length, 1);
   const [updated] = records;

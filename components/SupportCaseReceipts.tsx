@@ -5,10 +5,11 @@ import { CalendarPlus } from 'lucide-react';
 import { Button } from './ui/button';
 import { calendarUrl, describeWindow, followUpStatus, type SupportCase } from '@/lib/support-cases';
 
-export function SupportCaseReceipts({ records, error, inline = false }: {
+export function SupportCaseReceipts({ records, error, inline = false, showHeading = true }: {
   records: SupportCase[];
   error: string | null;
   inline?: boolean;
+  showHeading?: boolean;
 }) {
   const [now, setNow] = useState(() => Date.now());
 
@@ -25,10 +26,11 @@ export function SupportCaseReceipts({ records, error, inline = false }: {
 
   if (!records.length && !error) return null;
 
+  const title = inline ? 'Demo case receipt' : 'Saved demo cases';
   return (
-    <section className="support-receipts" aria-label={inline ? 'Demo case receipt' : 'Saved demo cases'}>
+    <section className="support-receipts" aria-label={showHeading ? title : undefined}>
       {error && <p role="alert" className="demo-note">{error}</p>}
-      {records.length > 0 && <h2>{inline ? 'Demo case receipt' : 'Saved demo cases'}</h2>}
+      {showHeading && records.length > 0 && <h2>{title}</h2>}
       {records.map(record => (
         <article className="support-receipt" key={record.id}>
           <header>

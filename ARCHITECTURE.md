@@ -2,7 +2,7 @@
 
 ## Components
 
-The browser uses Agora RTC for audio and RTM for transcript, Agent events and direct speech. The browser processes finalized voice turns for simulated support cases. Next.js provides a stateless receipt route, and localStorage preserves the result in this browser.
+The browser uses Agora RTC for audio and RTM for transcript, Agent events and direct speech. The browser processes finalized voice turns for simulated support cases. Next.js provides a stateless receipt route, and localStorage preserves the result in this browser. During a conversation, the history dialog reads saved cases and the transcript shows receipts selected by case activity in that session.
 
 ## Session time limit
 

@@ -43,6 +43,7 @@ import {
 } from './ConversationErrorCard';
 import { ConnectionStatusPanel } from './ConnectionStatusPanel';
 import { QuickstartConversationLayout } from './QuickstartConversationLayout';
+import { SavedSupportCasesDialog } from './SavedSupportCasesDialog';
 import { SupportCaseReceipts } from './SupportCaseReceipts';
 import { mapSignalState, type MicrophoneState } from '@/lib/agent-signal';
 import { createSupportWorkflow } from '@/lib/support-workflow';
@@ -335,7 +336,6 @@ export default function ConversationComponent({
         }
 
         const completedTurns = new Set<string>();
-        let latestUserMessageId = '';
         let round: {
           callerText: string;
           followsClarification: boolean;
@@ -447,8 +447,8 @@ export default function ConversationComponent({
         supportWorkflow = createSupportWorkflow({
           storage: () => window.localStorage,
           speak,
-          saved: (record) => {
-            setCaseActivity({ caseId: record.id, afterMessageId: latestUserMessageId });
+          saved: (record, afterMessageId) => {
+            setCaseActivity({ caseId: record.id, afterMessageId });
             onSupportCase(record);
           },
           error: onSupportError,
@@ -490,8 +490,8 @@ export default function ConversationComponent({
                 : { callerText: item.text, followsClarification: awaitingClarification, documents: new Map(), excludedLinks: lastCitation?.excludedLinks ?? new Set() };
               if (round) awaitingClarification = false;
               const uid = item.uid === '0' ? client.uid : item.uid;
-              latestUserMessageId = `${Number(uid) || 0}-${item.turn_id}`;
-              void supportWorkflow.userTurn(item.text);
+              const messageId = `${Number(uid) || 0}-${item.turn_id}`;
+              void supportWorkflow.userTurn(item.text, messageId);
             } else {
               const decision = readSupportDecision(item.text);
               if (!decision) {
@@ -976,7 +976,7 @@ export default function ConversationComponent({
 
   const visibleCase = caseActivity
     ? supportCases.find((record) => record.id === caseActivity.caseId)
-    : supportCases[0];
+    : undefined;
   const receipt = visibleCase || supportError
     ? <SupportCaseReceipts records={visibleCase ? [visibleCase] : []} error={supportError} inline />
     : null;
@@ -988,6 +988,7 @@ export default function ConversationComponent({
   return (
     <QuickstartConversationLayout
       feedback={feedback}
+      headingAction={supportCases.length > 0 ? <SavedSupportCasesDialog records={supportCases} /> : undefined}
       statusPanel={
         <div className="demo-session-meta">
           <span
