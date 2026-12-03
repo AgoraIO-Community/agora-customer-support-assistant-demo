@@ -165,6 +165,18 @@ async function verify() {
   assert.equal(presence.handlesCommand('Still here?'), true);
   await presence.userTurn('Still here?');
   assert.equal(speech.at(-1), 'I’m here.');
+  const greeting = 'Hello. Can you hear me? Please say hello.';
+  assert.equal(presence.handlesCommand(greeting), true);
+  await presence.userTurn(greeting);
+  assert.equal(speech.at(-1), 'I’m here. I can hear you.');
+  assert.equal(presence.handlesCommand('Hi.'), true);
+  await presence.userTurn('Hi.');
+  assert.equal(speech.at(-1), 'Hi! How can I help?');
+  const productQuestion = 'Can you hear me? How do I find my Agora App ID?';
+  assert.equal(presence.handlesCommand(productQuestion), false);
+  const previousSpeechCount = speech.length;
+  await presence.userTurn(productQuestion);
+  assert.equal(speech.length, previousSpeechCount);
   presence.stop();
   const first = startCall();
   await first.userTurn('My headphones will not charge.');
