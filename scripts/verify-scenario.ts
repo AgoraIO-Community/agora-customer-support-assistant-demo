@@ -25,6 +25,11 @@ assert.deepEqual(parseDocumentReferences('Try this first. {DOC|Quickstart|' + do
   references: [{ title: 'Quickstart', href: doc }],
 });
 assert.deepEqual(parseDocumentReferences('Try this first. {DOC|Partial'), { text: 'Try this first.', references: [] });
+assert.match(getScenarioPrompt(), /unresolved.*platform.*symptom.*offer_ticket/i);
+assert.deepEqual(readSupportDecision(JSON.stringify({
+  action: 'offer_ticket', text: null, caseDetails: '{CASE|Agora Web SDK|Remote audio stops in Safari||}',
+})), { action: 'offer_ticket', caseDetails: '{CASE|Agora Web SDK|Remote audio stops in Safari||}' });
+assert.equal(readSupportDecision(JSON.stringify({ action: 'offer_ticket', text: null, caseDetails: null })), undefined);
 assert.doesNotMatch(getScenarioPrompt(), /AG-100[123]|patient-alex|AST-R3001|travelerKey|participantId/);
 console.log('Scenario conversation contract passed: ' + config.id);
 

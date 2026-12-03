@@ -36,6 +36,53 @@ async function verify() {
   assert.equal(availableWindows(now)[0], '2026-03-09T18:00:00.000Z');
   assert.equal(availableWindows(new Date('2026-11-01T15:00:00Z'))[0], '2026-11-02T19:00:00.000Z');
   assert.equal(spokenCaseId('check case C.S. one two three, four five six'), 'CS-123456');
+  for (const phrase of ['Can you confirm this ticket?', 'Please save this ticket.']) {
+    const call = startCall();
+    await call.userTurn('Remote audio stops in Safari after reconnecting.');
+    await call.userTurn('Create a ticket');
+    await call.userTurn(phrase);
+    assert.equal(writes, 0, 'Confirm only after the draft readback');
+    call.agentTurn(speech.at(-1)!);
+    for (const inquiry of ['How do I save this ticket?', 'Can you tell me whether I should save this ticket?']) {
+      await call.userTurn(inquiry);
+      assert.equal(writes, 0, inquiry);
+    }
+    assert.equal(call.handlesCommand(phrase), true, phrase);
+    await call.userTurn(phrase);
+    await call.userTurn(phrase);
+    assert.equal(writes, 1, phrase);
+    assert.equal(readSupportCases(storage)[0]?.issue, 'Remote audio stops in Safari after reconnecting.');
+    call.stop();
+    storage.clear();
+    writes = 0;
+  }
+
+  const optionalTicket = startCall();
+  const details = '{CASE|Agora Web SDK|Remote audio stops in Safari after reconnecting|Issue persists after reconnecting|}';
+  assert.equal(await optionalTicket.offerTicket('{CASE||Something went wrong||}'), false);
+  assert.equal(await optionalTicket.offerTicket(details), true);
+  assert.match(speech.at(-1)!, /would you like me to draft a simulated support ticket/i);
+  assert.equal(writes, 0);
+  assert.equal(optionalTicket.handlesCommand('No thanks.'), true);
+  await optionalTicket.userTurn('No thanks.');
+  assert.equal(await optionalTicket.offerTicket(details), false);
+  assert.equal(writes, 0);
+  optionalTicket.stop();
+
+  const acceptedOffer = startCall();
+  assert.equal(await acceptedOffer.offerTicket(details), true);
+  assert.equal(acceptedOffer.handlesCommand('Yes, please.'), true);
+  await acceptedOffer.userTurn('Yes, please.');
+  assert.match(speech.at(-1)!, /Remote audio stops in Safari after reconnecting.*would you like me to save this ticket/i);
+  assert.equal(writes, 0, 'Accepting the offer only creates a draft');
+  acceptedOffer.agentTurn(speech.at(-1)!);
+  await acceptedOffer.userTurn('Can you confirm this ticket?');
+  assert.equal(writes, 1);
+  assert.equal(readSupportCases(storage)[0]?.context?.productPlatform, 'Agora Web SDK');
+  acceptedOffer.stop();
+  storage.clear();
+  writes = 0;
+
   for (const phrase of [
     'I want to create a ticket.',
     'Could you open a support case for me?',
@@ -95,7 +142,7 @@ async function verify() {
   );
   assert.equal(speech.at(-1), beforeEscalation);
   await draftChanges.userTurn('Change the follow-up time');
-  assert.match(speech.at(-1)!, /March 10.*say confirm to save/i);
+  assert.match(speech.at(-1)!, /March 10.*would you like me to save this ticket/i);
   draftChanges.agentTurn(speech.at(-1)!);
   await draftChanges.userTurn('Show me the calendar');
   assert.match(speech.at(-1)!, /proposed follow-up.*March 10/i);
@@ -176,13 +223,13 @@ async function verify() {
   await multitask.userTurn('Change the ticket issue');
   assert.match(speech.at(-1)!, /what should the ticket say the issue is/i);
   await multitask.userTurn('The speakers disconnect during calls.');
-  assert.match(speech.at(-1)!, /speakers disconnect during calls.*say confirm to save/i);
+  assert.match(speech.at(-1)!, /speakers disconnect during calls.*would you like me to save this ticket/i);
   await multitask.userTurn('Could you add that to the ticket?');
   assert.match(speech.at(-1)!, /what should i add/i);
   await multitask.userTurn('confirm');
   assert.equal(writes, 1);
   await multitask.userTurn('I tried a different cable.');
-  assert.match(speech.at(-1)!, /different cable.*say confirm to save/i);
+  assert.match(speech.at(-1)!, /different cable.*would you like me to save this ticket/i);
   assert.equal(writes, 1);
   multitask.agentTurn(speech.at(-1)!);
   await multitask.userTurn('confirm');
@@ -207,7 +254,7 @@ async function verify() {
     ['Agora Web SDK error', 'RTC data stream error', 'RTC error code'],
     '{CASE|Agora RTC Web SDK|The SDK reports an error||Failing operation}',
   );
-  assert.match(speech.at(-1)!, /The SDK reports an error.*Say confirm to save/i);
+  assert.match(speech.at(-1)!, /The SDK reports an error.*Would you like me to save this ticket/i);
   assert.equal(writes, 1);
   escalation.agentTurn(speech.at(-1)!);
   await escalation.userTurn('confirm');

@@ -14,7 +14,7 @@ Open the [live demo](https://agora-customer-support-assistant-de.vercel.app/) or
 - I already use Agora RTC in a web app. How do I add real-time captions?
 - My Agora Web SDK app joins a channel, but remote audio is silent. What should I check first?
 
-If a problem still needs follow-up, say “schedule a follow-up,” then “confirm” after the readback. Say “check case” followed by all six digits in a later conversation. Say “reschedule” after finding a case, or use the calendar link on its receipt.
+When the problem is still unresolved, the assistant may offer to draft a ticket. You can also say “schedule a follow-up.” Review the readback, then say “yes” or “please save this ticket.” Say “check case” followed by all six digits in a later conversation. Say “reschedule” after finding a case, or use the calendar link on its receipt.
 
 ## 3. Architecture & Tech Stack
 

@@ -116,7 +116,7 @@ Community 官方演示站通过 GitHub Actions 在验证通过后部署生产环
 1. **开始对话：** 选择 **Start customer support** 并允许使用麦克风。
 2. **描述问题：** 说明产品或服务的问题及已尝试的方法。
 3. **逐项排查：** 每次讨论一个有效的检查或后续步骤。如果缺少会改变答案的信息，助手会先问一个具体问题。请求明确且需要官方来源时，助手会检索 Agora 文档并提供相关链接。
-4. **保存模拟工单：** 说 “schedule a follow-up”，听完复述后说 “confirm”。之后在同一浏览器说 “check case” 加六位编号即可查询，查到后说 “reschedule” 可以改约。回执提供 **Add to Google Calendar** 按钮。
+4. **保存模拟工单：** 问题未解决时，助手可能主动提议起草工单。你也可以说 “schedule a follow-up”。听完复述后，说 “yes” 或 “please save this ticket”。之后在同一浏览器说 “check case” 加六位编号即可查询，查到后说 “reschedule” 可以改约。回执提供 **Add to Google Calendar** 按钮。
 
 ### 架构
 
