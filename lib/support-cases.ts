@@ -1,6 +1,6 @@
 export const SUPPORT_TIME_ZONE = 'America/New_York';
 export const SUPPORT_STORAGE_KEY = 'agora-support-cases-v1';
-export const SUPPORT_CONFIRMATION_CUE = 'say confirm to save';
+export const SUPPORT_CONFIRMATION_CUE = 'would you like me to save this ticket';
 
 export interface CaseContext {
   productPlatform: string;

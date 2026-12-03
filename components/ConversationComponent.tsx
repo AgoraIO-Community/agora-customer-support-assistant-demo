@@ -502,10 +502,16 @@ export default function ConversationComponent({
                 if (!round.search) finishRound();
                 continue;
               }
+              if (decision.action === 'offer_ticket') {
+                if (round.search) continue;
+                finishRound();
+                void supportWorkflow.offerTicket(decision.caseDetails);
+                continue;
+              }
               if (decision.action === 'follow_up' && !round.search) {
                 finishRound();
                 if (supportWorkflow.hasPendingCase()) {
-                  void speak('A ticket draft is already in progress. What would you like to check?').catch(() => {});
+                  void speak('I can read back, edit, or save your ticket draft. What would you like me to do?').catch(() => {});
                 } else {
                   if (decision.caseDetails) supportWorkflow.agentTurn(decision.caseDetails);
                   void supportWorkflow.userTurn('schedule a follow-up');

@@ -70,9 +70,11 @@ function requestsFollowUp(text: string) {
   return schedule.test(text) || createTicket.test(text) || createTicketZh.test(text);
 }
 const reschedule = /^(?:please )?(?:(?:can|could) (?:we|you) )?(?:change (?:the |my )?follow[- ]?up (?:time|window)|reschedule(?: (?:it|my follow[- ]?up|the follow[- ]?up))?|(?:give me |try )?another (?:time|slot)|(?:choose|pick) (?:a )?different (?:time|slot))(?: please)?$/;
-const confirm = /^(?:\u786e\u8ba4(?:\u4fdd\u5b58)?|\u597d\u7684?|\u53ef\u4ee5|confirm(?: it| please| and save| (?:my |the )?(?:ticket|case))?|yes(?: please|,? confirm|,? please confirm|,? go ahead)?|go ahead(?: and (?:save|submit)(?: it)?)?|(?:save|submit) (?:the |my |this )?(?:ticket|case))$/;
-const abandonEdit = /^(?:no(?: thanks)?|never mind|skip (?:it|that)|do not add it|don't add it)$/;
-const cancel = /^(?:\u53d6\u6d88|\u4e0d\u7528|\u4e0d\u8981\u4fdd\u5b58|cancel(?: it| that| (?:the |my |this )?(?:ticket|case))?|no(?: thanks)?|never mind|stop|do not save|don't save)$/;
+const confirm = /^(?:\u786e\u8ba4(?:\u4fdd\u5b58)?|\u597d\u7684?|\u53ef\u4ee5|confirm(?: it| please| and save| (?:my |the )?(?:ticket|case))?|yes(?:,? please|,? confirm|,? please confirm|,? go ahead)?|go ahead(?: and (?:save|submit)(?: it)?)?|(?:save|submit) (?:the |my |this )?(?:ticket|case))$/;
+const saveRequest = /^(?:confirm|save|submit) (?:the |my |this )?(?:support )?(?:ticket|case)(?: please)?$/;
+const confirmsSave = (text: string) => confirm.test(text) || saveRequest.test(text.replace(requestPrefix, ''));
+const abandonEdit = /^(?:no(?:,? thanks)?|never mind|skip (?:it|that)|do not add it|don't add it)$/;
+const cancel = /^(?:\u53d6\u6d88|\u4e0d\u7528|\u4e0d\u8981\u4fdd\u5b58|cancel(?: it| that| (?:the |my |this )?(?:ticket|case))?|no(?:,? thanks)?|never mind|stop|do not save|don't save)$/;
 
 export function createSupportWorkflow(options: {
   storage: () => Storage;
@@ -98,6 +100,8 @@ export function createSupportWorkflow(options: {
   let selected: SupportCase | undefined;
   let draft: CaseDraft | undefined;
   let awaitingIssue = false;
+  let offeredTicket: CaseContext | undefined;
+  const offeredIssues = new Set<string>();
   let awaitingEditDetail: 'issue' | 'detail' | undefined;
   let heardProposal = false;
   let busy = false;
@@ -123,7 +127,7 @@ export function createSupportWorkflow(options: {
       : 'Save a simulated case for ' + (next.context ? describeCaseContext(next.context) : next.issue) + '. '
         + (next.steps.length ? 'Additional details you shared: ' + next.steps.join('. ') + '. ' : '')
         + 'The demo follow-up would be ';
-    await speak(action + describeWindow(next.startsAt) + '. Say confirm to save, or say another time.', true);
+    await speak(action + describeWindow(next.startsAt) + '. You can ask for another time. Would you like me to save this ticket?', true);
   };
 
   const safeCaseDetail = (clean: string) => !(
@@ -180,6 +184,19 @@ export function createSupportWorkflow(options: {
     const answersEdit = awaitingEditDetail && detailReply.test(text) && !informationQuestion.test(transcript);
     busy = true;
     try {
+      if (offeredTicket) {
+        const offer = offeredTicket;
+        offeredTicket = undefined;
+        if (requestsFollowUp(text) || confirmsSave(text)) {
+          context = offer;
+          await start();
+          return;
+        }
+        if (cancel.test(text)) {
+          await speak('Okay. I’ll leave it there.');
+          return;
+        }
+      }
       if (!lookupRequest?.id && (showTicket.test(command) || showCalendar.test(command))) {
         const record = draft ?? selected;
         if (!record) {
@@ -227,7 +244,7 @@ export function createSupportWorkflow(options: {
         await speak('Okay. I left your saved cases as they were.');
         return;
       }
-      if (confirm.test(text) && draft) {
+      if (confirmsSave(text) && draft) {
         if (awaitingEditDetail) {
           await speak('Tell me the change you want, or say skip that to return to the draft.');
           return;
@@ -286,7 +303,7 @@ export function createSupportWorkflow(options: {
         else await start();
         return;
       }
-      if (confirm.test(text) || cancel.test(text)) return;
+      if (confirmsSave(text) || cancel.test(text)) return;
       if (draft) {
         if (draft.previous) {
           if (edit) await speak('For this saved case you can change the follow-up time. Say reschedule to choose another window.');
@@ -342,12 +359,24 @@ export function createSupportWorkflow(options: {
       return Boolean(presenceCheck.test(text) || showTicket.test(command) || showCalendar.test(command)
         || caseLookup(text) || requestsFollowUp(text) || reschedule.test(text)
         || (awaitingIssue && !informationQuestion.test(transcript))
-        || (draft && (confirm.test(text) || cancel.test(text) || requestedEdit(transcript)))
+        || ((draft || offeredTicket) && (confirmsSave(text) || cancel.test(text)))
+        || (draft && requestedEdit(transcript))
         || (awaitingEditDetail && (abandonEdit.test(text) || (detailReply.test(text) && !informationQuestion.test(transcript)))));
     },
-    hasPendingCase() { return Boolean(draft || awaitingIssue); },
+    hasPendingCase() { return Boolean(draft || awaitingIssue || offeredTicket); },
+    async offerTicket(caseDetails: string) {
+      if (!active || busy || draft || awaitingIssue || offeredTicket) return false;
+      const summary = getCaseContext(caseDetails);
+      if (!summary?.productPlatform) return false;
+      const key = cleanSpeech(summary.productPlatform) + ':' + cleanSpeech(summary.symptom);
+      if (offeredIssues.has(key)) return false;
+      offeredIssues.add(key);
+      offeredTicket = summary;
+      await speak('Would you like me to draft a simulated support ticket for this issue?');
+      return true;
+    },
     async offerFollowUp(queries: string[], caseDetails?: string) {
-      if (!active || busy || draft || awaitingIssue) return;
+      if (!active || busy || draft || awaitingIssue || offeredTicket) return;
       const summary = caseDetails && getCaseContext(caseDetails);
       if (summary) context = summary;
       const lookupSummary = ('Documentation searched: ' + queries.join(', ')).slice(0, 160);

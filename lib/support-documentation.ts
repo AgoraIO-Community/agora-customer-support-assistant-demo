@@ -38,7 +38,7 @@ export const supportResponseFormat = (products: readonly string[]) => ({
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: { type: 'string', enum: ['search', 'correct', 'ask', 'reply', 'answer', 'ignore', 'redirect', 'follow_up'] },
+        action: { type: 'string', enum: ['search', 'correct', 'ask', 'reply', 'answer', 'ignore', 'redirect', 'follow_up', 'offer_ticket'] },
         query: {
           type: ['string', 'null'],
           description: 'One short English documentation search. Include the product and task, particularly when no product facet is available. Null for other decisions. Use with correct when the caller rejects the last supplied sources.',
@@ -57,7 +57,7 @@ export const supportResponseFormat = (products: readonly string[]) => ({
           items: { type: 'string' },
           description: 'One verbatim supporting quote from each cited excerpt, in the same order as references. Empty except for answer.',
         },
-        caseDetails: { type: ['string', 'null'], description: 'Case details marker after a failed lookup or for follow_up, otherwise null.' },
+        caseDetails: { type: ['string', 'null'], description: 'Case details marker after a failed lookup or for follow_up or offer_ticket, otherwise null.' },
       },
       required: ['action', 'query', 'request', 'evidence', 'product', 'overview', 'quickstart', 'newIssue', 'code', 'text', 'references', 'quotes', 'caseDetails'],
     },
@@ -133,6 +133,7 @@ export function searchUsesClarification(text: string, query: string): boolean {
 export type SupportDecision =
   | DocumentationSearch
   | { action: 'ignore' }
+  | { action: 'offer_ticket'; caseDetails: string }
   | { action: 'ask' | 'redirect' | 'follow_up'; text: string; caseDetails?: string }
   | { action: 'reply'; text: string }
   | { action: 'answer'; text: string; references: number[]; quotes: string[] };
@@ -163,6 +164,11 @@ export function readSupportDecision(text: string): SupportDecision | undefined {
       };
     }
     if (value?.action === 'ignore') return { action: 'ignore' };
+    if (value?.action === 'offer_ticket') {
+      return typeof value.caseDetails === 'string' && value.caseDetails.trim()
+        ? { action: 'offer_ticket', caseDetails: value.caseDetails.trim() }
+        : undefined;
+    }
     if (typeof value?.text !== 'string' || !value.text.trim() || value.text.length > 1000) return;
     const sourced = value.action === 'answer';
     const validatedText = sourced ? speakableDocumentationText(value.text) : value.text;
