@@ -26,6 +26,7 @@ A voice AI customer support demo built with Agora and Next.js. Discuss product o
 - **Follow-up questions:** clarify the issue and correct details during the conversation.
 - **Support recap:** ask for a summary of the issue, attempted checks, and questions for the seller or service provider.
 - **Voice and transcript:** speak naturally and follow the conversation in text.
+- **Feedback:** after a call, tell us how it went and what you want to build. If the demo is not your use case, choose **Don't see your use case?** under the start button. For a self-hosted demo, configure delivery in `lib/submit-feedback.ts` to collect responses.
 
 ## Tech Stack
 
