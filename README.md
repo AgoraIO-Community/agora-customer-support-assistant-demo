@@ -106,7 +106,7 @@ The maintained Community demo uses GitHub Actions for production deployment afte
 
 1. **Start a conversation:** Choose **Start customer support** and allow microphone access.
 2. **Describe the issue:** Explain the product or service problem and what you have already tried.
-3. **Work through it:** Discuss one useful check or next step at a time. The assistant asks a focused question first when a missing detail would change the answer. When the request is clear and needs an official source, it searches Agora Docs and links to relevant results.
+3. **Work through it:** Discuss one useful check or next step at a time. The assistant asks a focused question first when a missing detail would change the answer. When the request is clear and needs an official source, it searches Agora Docs and links to relevant results. For integrations it checks the requested capability on your platform and identifies steps the available sources cannot verify.
 4. **Save a demo case:** Say “schedule a follow-up,” then “confirm” after the readback. Open **Saved demo cases** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” The receipt has an **Add to Google Calendar** link.
 
 ### Architecture

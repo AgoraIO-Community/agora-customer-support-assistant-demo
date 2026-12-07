@@ -24,9 +24,19 @@ export async function POST(request: Request) {
   const terms = new Set(query.toLowerCase().match(/[a-z0-9_-]+/g) ?? []);
   const search = operation && !terms.has(operation.toLowerCase()) ? query + ' ' + operation : query;
   const productFilter = requestedProduct ? { facet_product: [requestedProduct] } : {};
+  // Discover the capability across products before narrowing a refinement.
+  const discoverIntegration = body?.integration === true && body?.refined !== true && !code && !operation;
+  const featureTerms = body?.integration === true && !code && !operation
+    ? search.replace(/\b(?:agora|app|application|sdk|integration|steps|guide)\b/gi, ' ').replace(/\s+/g, ' ').trim()
+    : search;
   const queries = quickstart
     ? [{ query: quickstartQuery(search) }]
-    : [{ query: search, ...productFilter }];
+    : [{ query: featureTerms || search, ...(discoverIntegration ? {} : productFilter) }];
+  if (body?.integration === true && body.refined === true && requestedProduct && !code && !operation
+    && !quickstart && search.toLowerCase() !== 'quickstart') {
+    // Include service setup alongside the specific operation in the same MCP call.
+    queries.push({ query: 'quickstart', ...productFilter });
+  }
   const codeTerms = code.replace(/^-/, '') + ' SDK error codes';
   if (code && codeTerms.toLowerCase() !== search.toLowerCase()) queries.push({ query: codeTerms, ...productFilter });
   if (requestedProduct && body?.overview === true && !code && !quickstart) queries.push({ query: '', ...productFilter });
@@ -48,13 +58,13 @@ export async function POST(request: Request) {
             sessionId,
             userIntent: 'Find official Agora documentation for developer support.',
             queries: variations,
-            hitsPerPage: 8,
-            attributesToRetrieve: ['title', 'url', 'section', 'content'],
+            hitsPerPage: 16,
+            attributesToRetrieve: ['title', 'url', 'section', 'content', 'product', 'platform'],
           },
         },
       }),
     });
-    return response.ok ? matchDocumentation(await response.text(), code, quickstart) : { status: 'unavailable' };
+    return response.ok ? matchDocumentation(await response.text(), code, quickstart, isDocumentationFacet(body?.platform) ? body.platform : undefined) : { status: 'unavailable' };
   }
   let result: DocumentationResult;
   try {

@@ -89,6 +89,22 @@ assert.equal(readSupportDecision('{"action":"answer","text":"An answer","referen
 assert.equal(readSupportDecision('{"action":"answer","text":"Read https://example.com","references":[1]}'), undefined);
 assert.equal(readSupportDecision('An unstructured reply'), undefined);
 
+// The first failed production turn had no saved decision. The later capture
+// contains valid JSON with quoted evidence and unused fields on an answer.
+const captionRequest = 'How do I add real time captions to my Agora web app?';
+const capturedSearch = { ...search, query: 'Agora RTC add real time captions', request: captionRequest, evidence: '"' + captionRequest + '"', product: 'rtc' };
+assert.deepEqual(readSupportDecision(JSON.stringify(capturedSearch)), capturedSearch);
+assert.ok(hasCallerEvidence(captionRequest, capturedSearch.evidence));
+assert.equal(readSupportDecision(JSON.stringify({ ...capturedSearch, action: 'answer', references: [1], quotes: ['"An exact source quote."'], text: 'A short reply.' }))?.action, 'answer');
+assert.equal(readSupportDecision('{"action":"answer",'), undefined);
+assert.equal(readSupportDecision('{"action":"follow_up","text":null}')?.action, 'follow_up');
+
+const inlineCall = "Use the following code: `AgoraRTC.createScreenVideoTrack({ encoderConfig: '1080p_1', }).then(localScreenTrack => { /* ... */ });`.";
+const inlineAnswer = { action: 'answer', references: [1], quotes: ['To create a screen sharing track'], text: inlineCall };
+assert.equal(readSupportDecision(JSON.stringify(inlineAnswer))?.action, 'answer');
+assert.deepEqual(readSupportDecision(JSON.stringify(inlineAnswer)), { ...inlineAnswer, text: 'Use the following code: AgoraRTC.createScreenVideoTrack.' });
+assert.equal(readSupportDecision(JSON.stringify({ ...inlineAnswer, text: inlineCall + ' {DOC|x|evil}' })), undefined);
+
 const sdkGuide = {
   title: 'Voice-only quickstart',
   url: '/en/realtime-media/rtc/voice-quickstart',
@@ -99,6 +115,25 @@ assert.deepEqual(matchDocumentation(mcp([sdkGuide])), {
   status: 'matched',
   documents: [{ title: sdkGuide.title, href: 'https://docs.agora.io' + sdkGuide.url, section: sdkGuide.section, excerpt: sdkGuide.content }],
 });
+
+const heading = { ...sdkGuide, content: sdkGuide.section };
+const grouped = matchDocumentation(mcp([heading, errorDoc, { ...sdkGuide, url: '/en/another' }, sdkGuide]));
+assert.ok(grouped.status === 'matched');
+assert.equal(grouped.documents.length, 3);
+assert.equal(grouped.documents[0].excerpt, sdkGuide.content);
+
+const platformHits = matchDocumentation(mcp([
+  { ...sdkGuide, platform: ['ios'], content: 'Initialize the native video view.' },
+  { ...sdkGuide, platform: ['web'], content: 'Create a screen video track in the browser.' },
+  { ...sdkGuide, url: '/en/service/setup', platform: [], content: 'Enable the service on the server.' },
+]), '', false, 'web');
+assert.ok(platformHits.status === 'matched');
+assert.deepEqual(platformHits.documents.map(doc => doc.excerpt), ['Create a screen video track in the browser.', 'Enable the service on the server.']);
+const discovery = { ...capturedSearch, platform: 'web', integration: true };
+assert.deepEqual(refineDocumentationSearch(discovery, { ...search, query: 'quickstart', quickstart: true }), {
+  ...discovery, product: search.product, query: 'quickstart',
+});
+assert.deepEqual(refineDocumentationSearch(discovery, discovery), discovery);
 
 assert.equal(readSupportDecision('{"action":"ask","text":"Please tell me what happened."}')?.action, 'ask');
 assert.deepEqual(readSupportDecision('{"action":"reply","text":"Yes. The other users cannot see your shared screen.","references":[]}'), {

@@ -386,6 +386,23 @@ export default function ConversationComponent({
           onThinkingAction: ThinkThinkingAction.INTERRUPT,
           onSpeakingAction: ThinkSpeakingAction.INTERRUPT,
         });
+        function retryDocumentationDecision() {
+          const activeRound = round;
+          if (!activeRound?.status || !activeRound.search || activeRound.rejectedAnswer) return false;
+          activeRound.rejectedAnswer = true;
+          void think({
+            ...activeRound.search,
+            status: activeRound.status,
+            sources: [...activeRound.documents].map(([reference, source]) => documentationSourceContext(reference, source)),
+            canRefine: !activeRound.refined,
+            instruction: 'Return one valid support decision. For answer, supply short plain text, current reference numbers and exact supporting quotes. If an essential step is missing and canRefine is true, choose search now. Use the relevant capability product from the available facets or source paths. For service setup search quickstart inside that facet. Ask only for information the caller must provide.',
+          }).catch(() => {
+            if (round !== activeRound || activeRound.done || cancelled) return;
+            finishRound();
+            void speak('I could not verify the answer in the official documentation.').catch(() => {});
+          });
+          return true;
+        }
         async function lookUpDocumentation(search: DocumentationSearch) {
           const currentRound = round;
           if (!currentRound || currentRound.done) return;
@@ -399,7 +416,7 @@ export default function ConversationComponent({
             const response = await fetch('/api/support/documentation', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ query, code, product, overview, quickstart }),
+              body: JSON.stringify({ query, code, product, overview, quickstart, platform: search.platform, integration: search.integration, refined: currentRound.refined }),
               signal: controller.signal,
             });
             if (response.ok) result = await response.json() as DocumentationResult;
@@ -433,9 +450,9 @@ export default function ConversationComponent({
           }
           try {
             await think({
-              request, evidence, query, code, product, overview, quickstart, status: currentRound.status,
+              request, evidence, query, code, product: search.integration && !currentRound.refined ? null : product, platform: search.platform, overview, quickstart, status: currentRound.status,
               sources, canRefine: !currentRound.refined,
-              instruction: 'For a supported answer set action to answer, text to the answer, and provide references and their verbatim supporting quotes. Otherwise choose search to refine or ask for clarification.',
+              instruction: 'For answer, prefer one source and one exact quote that describes the next concrete step. Copy a short string from quoteOptions when applicable. Leave adjacent code out of the quote. Cite only the reference number of the source containing that quote. Speak just the step the quote supports. State which requested step is still unverified. Check every step against the excerpt for that capability and platform. If the candidate procedure addresses a different feature (including an optional configuration of the desired capability), use search now with the owning product and its setup or missing operation. Never generalize prerequisites of a different procedure. If refinement is exhausted, state exactly which steps remain unverified.',
             });
           } catch {
             if (!cancelled && round === currentRound && !currentRound.done) {
@@ -495,12 +512,14 @@ export default function ConversationComponent({
             } else {
               const decision = readSupportDecision(item.text);
               if (!decision) {
-                supportWorkflow.agentTurn(item.text);
                 if (round && !round.done && item.text.trimStart().startsWith('{')) {
+                  if (retryDocumentationDecision()) continue;
                   finishRound();
                   lookupController?.abort();
                   lookupController = undefined;
                   void speak('I could not prepare a reply to that. Could you try again?').catch(() => {});
+                } else if (!item.text.trimStart().startsWith('{')) {
+                  supportWorkflow.agentTurn(item.text);
                 }
                 continue;
               }
@@ -561,6 +580,15 @@ export default function ConversationComponent({
               if (decision.action === 'answer' && previousSearch) {
                 const sources = resolveGroundedSources(decision, round.documents, previousSearch.overview);
                 if (sources) {
+                  // A cross-product discovery may identify the feature owner in a
+                  // prerequisite or related guide. Check its setup before speaking.
+                  const owner = sources[0].product;
+                  if (previousSearch.integration && !round.refined && owner && owner !== previousSearch.product
+                    && sources.every(source => source.product === owner)) {
+                    round.refined = true;
+                    void lookUpDocumentation({ ...previousSearch, product: owner });
+                    continue;
+                  }
                   finishRound();
                   unsuccessfulQueries = [];
                   lastCitation = {
@@ -571,22 +599,7 @@ export default function ConversationComponent({
                   speakWithSources(decision.text, sources);
                   continue;
                 }
-                if (round.documents.size && !round.rejectedAnswer) {
-                  const activeRound = round;
-                  activeRound.rejectedAnswer = true;
-                  void think({
-                    ...previousSearch,
-                    status: 'matched',
-                    sources: [...activeRound.documents].map(([reference, source]) => documentationSourceContext(reference, source)),
-                    canRefine: !activeRound.refined,
-                    instruction: 'Citation validation failed. If a source directly answers the request, copy an exact phrase without paraphrasing. For an overview link alone, copy its exact title. Otherwise refine if available or explain what could not be verified.',
-                  }).catch(() => {
-                    if (round !== activeRound || activeRound.done || cancelled) return;
-                    finishRound();
-                    void speak('I could not verify the answer in the official documentation.').catch(() => {});
-                  });
-                  continue;
-                }
+                if (retryDocumentationDecision()) continue;
               }
               finishRound();
               if (previousSearch) unsuccessfulQueries.push(previousSearch.query);
