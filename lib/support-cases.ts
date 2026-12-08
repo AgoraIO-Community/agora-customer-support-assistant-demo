@@ -127,6 +127,16 @@ export function createReceipt(value: unknown, now: Date): SupportCase | null {
   };
 }
 
+/** Verify that the acknowledged receipt contains exactly the details the caller reviewed. */
+export function matchesReviewedDraft(record: SupportCase, draft: CaseDraft): boolean {
+  return record.id === draft.id && record.startsAt === draft.startsAt && record.issue === draft.issue
+    && record.steps.length === draft.steps.length && record.steps.every((step, index) => step === draft.steps[index])
+    && record.context?.symptom === draft.context?.symptom
+    && record.context?.productPlatform === draft.context?.productPlatform
+    && record.context?.checks === draft.context?.checks
+    && record.context?.pendingEvidence === draft.context?.pendingEvidence;
+}
+
 export function readSupportCases(storage: Storage): SupportCase[] {
   const stored = storage.getItem(SUPPORT_STORAGE_KEY);
   if (stored === null) return [];
