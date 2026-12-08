@@ -6,9 +6,9 @@
 
 基于 Agora 和 Next.js 的语音 AI 客户支持演示。咨询产品或服务问题、逐步排查常见故障，并在联系商家或服务提供方前整理问题摘要。
 
-**[在线体验 →](https://agora-customer-support-assistant-de.vercel.app)**
+**[在线体验 →](https://agora-customer-support-assistant-de.vercel.app/?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_live_demo_v1)**
 
-**[在 Agora Recipes 探索更多语音 AI 演示 →](https://recipes.agora.io/)**
+**[在 Agora Recipes 探索更多语音 AI 演示 →](https://recipes.agora.io/topics/popular-use-cases?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_topics_v1#recipes)**
 
 [![Agora](https://img.shields.io/badge/Voice_AI-Agora-099DFD)](https://www.agora.io/en/products/conversational-ai-engine/)
 [![Next.js](https://img.shields.io/badge/Next.js-black?logo=nextdotjs&logoColor=white)](https://nextjs.org/docs)

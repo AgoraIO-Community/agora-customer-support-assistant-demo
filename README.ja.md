@@ -6,9 +6,9 @@
 
 Agora と Next.js で構築した音声 AI カスタマーサポートのデモです。製品やサービスについて相談し、基本的な問題を切り分け、販売店やサービス提供元への問い合わせ内容を整理できます。
 
-**[デモを試す →](https://agora-customer-support-assistant-de.vercel.app)**
+**[デモを試す →](https://agora-customer-support-assistant-de.vercel.app/?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_live_demo_v1)**
 
-**[Agora Recipes で音声 AI デモをもっと探す →](https://recipes.agora.io/)**
+**[Agora Recipes で音声 AI デモをもっと探す →](https://recipes.agora.io/topics/popular-use-cases?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_topics_v1#recipes)**
 
 [![Agora](https://img.shields.io/badge/Voice_AI-Agora-099DFD)](https://www.agora.io/en/products/conversational-ai-engine/)
 [![Next.js](https://img.shields.io/badge/Next.js-black?logo=nextdotjs&logoColor=white)](https://nextjs.org/docs)
