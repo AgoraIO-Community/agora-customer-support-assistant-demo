@@ -1,4 +1,4 @@
-import {
+import { matchesReviewedDraft,
   availableWindows, describeWindow, followUpStatus, isSupportCase, readSupportCases,
   SUPPORT_CONFIRMATION_CUE, SUPPORT_STORAGE_KEY, describeCaseContext, getCaseContext, type CaseContext, type CaseDraft, type SupportCase,
 } from './support-cases';
@@ -84,6 +84,7 @@ const cancel = /^(?:\u53d6\u6d88|\u4e0d\u7528|\u4e0d\u8981\u4fdd\u5b58|cancel(?:
 export function createSupportWorkflow(options: {
   storage: () => Storage;
   speak: (text: string, confirmation?: boolean) => Promise<void>;
+  draftChanged?: (draft?: CaseDraft) => void;
   saved: (record: SupportCase, messageId: string) => void;
   error: (message: string) => void;
   now?: () => Date;
@@ -124,6 +125,7 @@ export function createSupportWorkflow(options: {
 
   const propose = async (next: CaseDraft) => {
     draft = next;
+    options.draftChanged?.(next);
     heardProposal = false;
     const action = next.previous
       ? 'Change case ' + sayId(next.id) + ' to '
@@ -181,6 +183,14 @@ export function createSupportWorkflow(options: {
       await options.speak(checkReply).catch(() => options.error('The assistant could not speak the update. You can ask again.'));
       return;
     }
+    if (busy && draft && cancel.test(text)) {
+      draft = undefined;
+      options.draftChanged?.();
+      heardProposal = false;
+      awaitingEditDetail = undefined;
+      await speak('Cancelled. Your saved cases are unchanged.');
+      return;
+    }
     if (busy || pause.test(text)) return;
     const command = text.replace(requestPrefix, '');
     const lookupRequest = caseLookup(text);
@@ -230,6 +240,7 @@ export function createSupportWorkflow(options: {
       }
       if (cancel.test(text) && (draft || awaitingIssue)) {
         draft = undefined;
+        options.draftChanged?.();
         awaitingIssue = false;
         awaitingEditDetail = undefined;
         await speak('Okay. I left your saved cases as they were.');
@@ -250,23 +261,30 @@ export function createSupportWorkflow(options: {
         const existing = records.find(record => record.id === current.id);
         if (current.previous && existing?.updatedAt !== current.previous.updatedAt) {
           draft = undefined;
+          options.draftChanged?.();
           await speak('That case changed in this browser. Look up the case again before rescheduling.');
           return;
         }
         const record = existing && !current.previous ? existing : await commit(current);
-        if (!active) return;
+        if (!active || draft !== current) return;
+        if (!matchesReviewedDraft(record, current)) throw new Error('Receipt differs from the reviewed draft');
         const latest = readSupportCases(storage);
         const latestRecord = latest.find(item => item.id === current.id);
         if (current.previous && latestRecord?.updatedAt !== current.previous.updatedAt) {
           draft = undefined;
+          options.draftChanged?.();
           await speak('That case changed in this browser. Look up the case again before rescheduling.');
           return;
+        }
+        if (latestRecord && !current.previous && !matchesReviewedDraft(latestRecord, current)) {
+          throw new Error('Case ID already belongs to a different draft');
         }
         selected = latestRecord && !current.previous ? latestRecord : record;
         storage.setItem(SUPPORT_STORAGE_KEY, JSON.stringify([
           selected, ...latest.filter(item => item.id !== selected?.id),
         ]));
         draft = undefined;
+        options.draftChanged?.();
         options.saved(selected, messageId);
         await speak('Demo case ' + sayId(selected.id) + ' was saved in this browser. '
           + 'The simulated follow-up window is ' + describeWindow(selected.startsAt) + '.');

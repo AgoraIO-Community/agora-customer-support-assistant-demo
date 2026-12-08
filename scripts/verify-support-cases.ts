@@ -74,6 +74,26 @@ async function verify() {
     storage.clear();
     writes = 0;
   }
+  const pendingReceipt = Promise.withResolvers<void>();
+  const reviewEvents: Array<string | undefined> = [];
+  const interruptible = startCall({
+    draftChanged: draft => reviewEvents.push(draft?.issue),
+    commit: async draft => {
+      await pendingReceipt.promise;
+      return createReceipt(draft, now)!;
+    },
+  });
+  await interruptible.userTurn('My headphones will not charge.');
+  await interruptible.userTurn('create a ticket');
+  interruptible.agentTurn(speech.at(-1)!);
+  const saving = interruptible.userTurn('confirm');
+  await interruptible.userTurn('cancel');
+  pendingReceipt.resolve();
+  await saving;
+  assert.deepEqual(reviewEvents, ['My headphones will not charge.', undefined]);
+  assert.equal(readSupportCases(storage).length, 0);
+  interruptible.stop();
+
   const withoutTicket = startCall();
   for (const phrase of ['Show me the ticket', 'Show me the calendar']) {
     assert.equal(withoutTicket.handlesCommand(phrase), true);

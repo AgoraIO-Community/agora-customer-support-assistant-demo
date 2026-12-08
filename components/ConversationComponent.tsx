@@ -46,6 +46,7 @@ import { QuickstartConversationLayout } from './QuickstartConversationLayout';
 import { SavedSupportCasesDialog } from './SavedSupportCasesDialog';
 import { SupportCaseReceipts } from './SupportCaseReceipts';
 import { mapSignalState, type MicrophoneState } from '@/lib/agent-signal';
+import { describeWindow, type CaseDraft } from '@/lib/support-cases';
 import { createSupportWorkflow } from '@/lib/support-workflow';
 import {
   correctDocumentationSearch, documentationCandidates, documentationSourceContext, findProductOverview, DOC_RESULT_PREFIX, hasCallerEvidence, readSupportDecision,
@@ -131,6 +132,7 @@ export default function ConversationComponent({
   const remoteUsers = useRemoteUsers();
   const [isEnabled, setIsEnabled] = useState(true);
   const [conversationOpen, setConversationOpen] = useState(true);
+  const [caseDraft, setCaseDraft] = useState<CaseDraft>();
   const [caseActivity, setCaseActivity] = useState<{ caseId: string; afterMessageId: string }>();
   const [micPending, setMicPending] = useState(false);
   const [isAgentConnected, setIsAgentConnected] = useState(false);
@@ -463,6 +465,7 @@ export default function ConversationComponent({
         }
         supportWorkflow = createSupportWorkflow({
           storage: () => window.localStorage,
+          draftChanged: setCaseDraft,
           speak,
           saved: (record, afterMessageId) => {
             setCaseActivity({ caseId: record.id, afterMessageId });
@@ -1033,6 +1036,18 @@ export default function ConversationComponent({
       }
       transcriptPanel={
         <>
+          {caseDraft && (
+            <section className="support-receipts" aria-label="Review case draft">
+              <h2>Review case draft</h2>
+              <p>{caseDraft.issue}</p>
+              {caseDraft.context?.productPlatform && <p>Product or platform: {caseDraft.context.productPlatform}</p>}
+              {caseDraft.context?.checks && <p>Checks: {caseDraft.context.checks}</p>}
+              {caseDraft.context?.pendingEvidence && <p>Evidence still needed: {caseDraft.context.pendingEvidence}</p>}
+              {caseDraft.steps.map(step => <p key={step}>{step}</p>)}
+              <p>Simulated follow-up: {describeWindow(caseDraft.startsAt)}</p>
+              <p>Say “confirm” to save, request a correction, or say “cancel.”</p>
+            </section>
+          )}
           <QuickstartTranscriptPanel
             messageList={messageList}
             currentInProgressMessage={currentInProgressMessage}
