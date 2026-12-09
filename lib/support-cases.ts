@@ -11,6 +11,14 @@ export interface CaseContext {
 
 export interface SupportCase {
   id: string;
+  customerId?: string;
+  followUpScheduled?: boolean;
+  priority?: 'low' | 'normal' | 'high';
+  status?: 'open' | 'resolved';
+  notes?: string[];
+  handoff?: { queue: string; reason: string; summary: string };
+  notices?: { kind: 'confirmation' | 'handoff'; text: string; at: string }[];
+  operations?: string[];
   issue: string;
   steps: string[];
   context?: CaseContext;
@@ -54,6 +62,27 @@ function endOfWindow(startsAt: string) {
 
 export function describeWindow(startsAt: string) {
   return dateLabel.format(new Date(startsAt)) + ', 2:00–4:00 PM Eastern time';
+}
+
+// Compare request wording without discarding technical identifiers, numbers or negation.
+function issueText(text: string) {
+  return text.trim()
+    .replace(/^(?:request(?:ing)? (?:support|help|assistance) (?:for|with)|(?:support|help|assistance) request (?:for|with))\s+/i, '')
+    .replace(/\b(?:a|an|the)\s+/gi, '')
+    .replace(/[.!?]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function addsTicketDetail(issue: string, detail: string) {
+  return Boolean(detail.trim()) && issueText(detail) !== issueText(issue);
+}
+
+export function hasScheduledFollowUp(record: SupportCase) {
+  if (record.followUpScheduled !== undefined) return record.followUpScheduled;
+  // Older follow-up cases predate this flag. Direct handoffs also had a
+  // placeholder window; their first notification identifies those records.
+  return record.notices?.[0]?.kind !== 'handoff';
 }
 
 export function followUpStatus(record: SupportCase, now = Date.now()) {
@@ -100,7 +129,16 @@ function validDetails(value: Partial<CaseDraft>) {
 export function isSupportCase(value: unknown): value is SupportCase {
   if (!value || typeof value !== 'object') return false;
   const record = value as Partial<SupportCase>;
-  return validDetails(record) && validTimestamp(record.startsAt)
+  return validDetails(record)
+    && (record.followUpScheduled === undefined || typeof record.followUpScheduled === 'boolean')
+    && (record.customerId === undefined || typeof record.customerId === 'string')
+    && (record.status === undefined || ['open', 'resolved'].includes(record.status))
+    && (record.priority === undefined || ['low', 'normal', 'high'].includes(record.priority))
+    && (record.notes === undefined || (Array.isArray(record.notes) && record.notes.every(n => typeof n === 'string')))
+    && (record.operations === undefined || (Array.isArray(record.operations) && record.operations.every(n => typeof n === 'string')))
+    && (record.handoff === undefined || Boolean(record.handoff && [record.handoff.queue, record.handoff.reason, record.handoff.summary].every(n => typeof n === 'string')))
+    && (record.notices === undefined || (Array.isArray(record.notices) && record.notices.every(n => n && ['confirmation', 'handoff'].includes(n.kind) && typeof n.text === 'string' && validTimestamp(n.at))))
+    && validTimestamp(record.startsAt)
     && validTimestamp(record.endsAt) && record.endsAt === endOfWindow(record.startsAt)
     && validTimestamp(record.createdAt) && validTimestamp(record.updatedAt)
     && record.createdAt <= record.updatedAt;

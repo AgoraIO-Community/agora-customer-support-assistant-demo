@@ -191,3 +191,25 @@ html.agent-ui-root .demo-voice-dock .ui-button[data-muted] {
     font-size: 1.75rem;
   }
 }
+
+.support-desk { margin: 16px 0; padding: 14px 18px; border: 1px solid var(--border, #d5dce5); border-radius: 12px; text-align: left; }
+.support-desk > button { font-weight: 600; width: 100%; text-align: left; }
+.support-desk-body { display: grid; gap: 8px; padding-top: 12px; min-width: 0; overflow-wrap: anywhere; }
+.support-desk-body h3 { margin-top: 6px; font-weight: 600; }
+.support-desk-body label { display: grid; gap: 4px; font-size: .875rem; }
+.support-desk-body :is(input,select) { width: 100%; padding: 7px; border: 1px solid var(--border, #b8c6d6); border-radius: 6px; background: var(--background, white); }
+.support-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,180px),1fr)); gap: 12px; }
+.support-desk-body pre { white-space: pre-wrap; font-size: .8rem; }
+.support-desk-body details > summary { cursor: pointer; padding-block: 6px; }
+.support-desk-body details > details { padding-inline-start: 12px; }
+.desk-ticket { display: grid; justify-items: start; gap: 5px; margin-block: 6px 12px; }
+
+.session-ticket-row { display:flex; align-items:center; justify-content:space-between; gap:12px; border-block:1px solid var(--border); padding-block:10px; }
+.session-ticket-row button { flex-shrink:0; padding:7px 0 7px 8px; color:var(--primary); cursor:pointer; }
+.ended-transcript { margin-top:16px; }
+.ended-transcript summary, .session-ticket-sheet summary { cursor:pointer; }
+[data-slot="dialog-content"].session-ticket-sheet { inset:0 0 0 auto; width:min(410px,100vw); max-width:none; height:100dvh; max-height:none; translate:none; transform:none; display:block; overflow-y:auto; border-radius:0; }
+.session-ticket-sheet > p, .session-ticket-sheet > .desk-ticket, .session-ticket-sheet > details { margin-top:14px; }
+@media(max-width:600px) {
+  [data-slot="dialog-content"].session-ticket-sheet { inset:auto 0 0; width:100%; height:auto; max-height:85dvh; padding-bottom:max(20px,env(safe-area-inset-bottom)); border-radius:14px 14px 0 0; }
+}

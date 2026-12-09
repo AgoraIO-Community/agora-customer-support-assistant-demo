@@ -107,7 +107,9 @@ The maintained Community demo uses GitHub Actions for production deployment afte
 1. **Start a conversation:** Choose **Start customer support** and allow microphone access.
 2. **Describe the issue:** Explain the product or service problem and what you have already tried.
 3. **Work through it:** Discuss one useful check or next step at a time. The assistant asks a focused question first when a missing detail would change the answer. When the request is clear and needs an official source, it searches Agora Docs and links to relevant results. For integrations it checks the requested capability on your platform and identifies steps the available sources cannot verify.
-4. **Save a demo case:** Say “schedule a follow-up,” then “confirm” after the readback. Open **Saved demo cases** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” The receipt has an **Add to Google Calendar** link.
+4. **Save a demo case:** Say “schedule a follow-up,” then “confirm” after the readback. Open **Customer profile & support activity → Support history** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” The receipt has an **Add to Google Calendar** link.
+
+Open **Customer profile & support activity** to choose fictional details. Ask the agent to look up your history, add a ticket note, change priority or status, or request a person. The simulated handoff records a queue, reason and summary. The outbox shows local confirmations and handoffs. No email or SMS is sent. Ordinary questions can go directly to documentation.
 
 ### Architecture
 
@@ -151,7 +153,7 @@ Yes. Open Inspector and select **Export session evidence** to download the curre
 
 ### How do I make this demo more realistic?
 
-Connect your own knowledge base and business services using [RAG](https://docs.agora.io/en/ai/build/custom-model-integration/custom-llm), [tool calling](https://docs.agora.io/en/ai/build/tools/custom-tools), or [MCP](https://docs.agora.io/en/ai/build/tools/mcp-tools). When adding tools, set `advancedFeatures.enable_tools` to `true` in [Agent setup](app/api/invite-agent/route.ts).
+Connect your own knowledge base and business services using [RAG](https://docs.agora.io/en/ai/build/custom-model-integration/custom-llm), [tool calling](https://docs.agora.io/en/ai/build/tools/custom-tools), or [MCP](https://docs.agora.io/en/ai/build/tools/mcp-tools).
 
 ### How do I adapt this demo to my own use case?
 

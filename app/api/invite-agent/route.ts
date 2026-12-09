@@ -11,8 +11,9 @@ import { ConvoAITokenBuilder } from 'agora-token';
 import { ClientStartRequest, AgentResponse } from '@/types/conversation';
 import { DEFAULT_AGENT_UID, TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
 import { RUNTIME_PROFILE } from '@/lib/runtime-profile';
-import { getScenarioConfig, getScenarioPrompt } from '@/lib/agent-config';
+import { getScenarioConfig, getScenarioPrompt, getHostedSupportPrompt } from '@/lib/agent-config';
 import { supportResponseFormat } from '@/lib/support-documentation';
+import { supportDefinitions, signSupport } from '@/lib/support-dispatch';
 import { getDocumentationFacets } from '@/lib/agent-tools';
 
 // agentUid identifies the AI in the RTC channel and shares its default with the client.
@@ -47,6 +48,10 @@ export async function POST(request: NextRequest) {
 
     // AgoraClient authenticates API calls to the Agora Conversational AI service.
     // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
+    const callbackOrigin = process.env.SUPPORT_TOOL_ORIGIN || request.nextUrl.origin;
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(callbackOrigin).hostname);
+    const sessionProof = signSupport({ local, uid: requester_id, channel: channel_name, exp: Date.now() + TOKEN_LIFETIME_SECONDS * 1000 });
+    const tools = local ? undefined : supportDefinitions(callbackOrigin, sessionProof);
     const scenario = getScenarioConfig();
     const documentationFacets = await getDocumentationFacets();
     // The explicit builder avoids the SDK 2.14 / agora-token 2.0.7
@@ -66,7 +71,9 @@ export async function POST(request: NextRequest) {
     // Omit vendor API keys for supported models — AgentKit infers reseller presets on start (see Agora Console / billing).
     const agent = new Agent({
       client,
-      instructions: getScenarioPrompt(scenario.id),
+      instructions: local
+        ? getScenarioPrompt(scenario.id) + '\nFor business operations choose the exact function name as action and put inputs in arguments. Set irrelevant arguments to null. For speaking and documentation decisions use arguments null.'
+        : getHostedSupportPrompt(documentationFacets),
       greeting: scenario.greeting,
       failureMessage: 'Please wait a moment.',
       // VAD controls how the agent detects the start and end of a user's turn.
@@ -89,7 +96,7 @@ export async function POST(request: NextRequest) {
         },
       },
       // RTM is required for transcript events in the browser client.
-      advancedFeatures: { enable_rtm: true },
+      advancedFeatures: { enable_rtm: true, enable_tools: !local },
       // Required for browser RTM events:
       // - data_channel: 'rtm' enables RTM delivery path for state/metrics/errors
       // - enable_error_message emits AGENT_ERROR payloads
@@ -120,9 +127,10 @@ export async function POST(request: NextRequest) {
           greetingMessage: scenario.greeting,
           failureMessage: 'Please wait a moment.',
           maxHistory: 50,
+          tools,
           params: {
             max_tokens: 650,
-            response_format: supportResponseFormat(documentationFacets),
+            ...(local ? { response_format: supportResponseFormat(documentationFacets, true) } : { parallel_tool_calls: false }),
             temperature: 0.2,
           },
         }),
@@ -169,6 +177,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       agent_id: agentId,
+      ...(local ? { supportProof: sessionProof } : {}),
       create_ts: Math.floor(Date.now() / 1000),
       state: 'RUNNING',
     } as AgentResponse);

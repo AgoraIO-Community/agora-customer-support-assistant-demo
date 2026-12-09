@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import type { SupportCase } from '@/lib/support-cases';
 import type { AgentSignalSnapshot } from '@/lib/agent-signal';
 import type { InspectionSnapshot } from '@/lib/inspection';
 import type { RTMClient } from 'agora-rtm';
@@ -9,6 +8,7 @@ export interface AgoraTokenData {
   uid: string;
   channel: string;
   agentId?: string;
+  supportProof?: string;
   startedAt?: number;
 }
 
@@ -22,6 +22,7 @@ export interface StopConversationRequest {
 }
 
 export interface AgentResponse {
+  supportProof?: string;
   agent_id: string;
   create_ts: number;
   state: string;
@@ -34,9 +35,8 @@ export interface AgoraRenewalTokens {
 
 export interface ConversationComponentProps {
   ending?: boolean;
-  supportCases: SupportCase[];
-  supportError: string | null;
-  onSupportCase: (record: SupportCase) => void;
+  getIdentity: () => import('@/lib/support-tools').Identity;
+  onToolActivity: (entry: import('@/lib/support-client').Activity) => void;
   onSupportError: (message: string) => void;
   sessionTimeRemaining?: number;
   agoraData: AgoraTokenData;

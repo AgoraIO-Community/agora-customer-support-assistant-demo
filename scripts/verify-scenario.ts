@@ -12,7 +12,7 @@ assert.equal(getScenarioPresentation().id, config.id);
 for (const key of ['role', 'workflow', 'guardrails', 'greeting'] as const) assert.ok(config[key]);
 assert.match(getScenarioPrompt(), /# Goal and conversation flow/);
 assert.match(getScenarioPrompt(), /# First-version boundary/);
-assert.match(getScenarioPrompt(), /Only public documentation lookup/);
+assert.match(getScenarioPrompt(), /General support, summaries and documentation questions require no identification/);
 assert.deepEqual(getSupportMessageParts('Try this:1. **Install** the SDK.2. Initialize it.\n3. Join the channel.'), {
   introduction: 'Try this:',
   steps: ['**Install** the SDK.', 'Initialize it.', 'Join the channel.'],
