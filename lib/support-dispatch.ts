@@ -1,0 +1,53 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import type { LlmTool } from 'agora-agents';
+import { RtmTokenBuilder } from 'agora-token';
+import { descriptions, help, queues, toolFields, type ToolName } from './support-tools';
+
+type Session = { local?: boolean; channel: string; uid: string; exp: number };
+const secret = () => {
+  const key = process.env.NEXT_AGORA_APP_CERTIFICATE;
+  if (!key) throw new Error('Support session signing is unavailable.');
+  return key;
+};
+export function signSupport(value: unknown) {
+  const data = Buffer.from(JSON.stringify(value)).toString('base64url');
+  return data + '.' + createHmac('sha256', secret()).update('support-v1.' + data).digest('base64url');
+}
+export function openSupport(token: unknown): unknown {
+  if (typeof token !== 'string' || token.length > 12000) return;
+  const [data, sig, extra] = token.split('.');
+  if (!data || !sig || extra !== undefined) return;
+  const expected = createHmac('sha256', secret()).update('support-v1.' + data).digest();
+  const actual = Buffer.from(sig, 'base64url');
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return;
+  try { return JSON.parse(Buffer.from(data, 'base64url').toString()); } catch { return; }
+}
+export function supportSession(token: unknown): Session | undefined {
+  const s = openSupport(token) as Session | undefined;
+  if (s && !('call' in s) && !s.local && typeof s.channel === 'string' && typeof s.uid === 'string' && s.exp > Date.now()) return s;
+}
+export const SUPPORT_SENDER = 'support-desk';
+export function supportDefinitions(origin: string, session: string): LlmTool[] {
+  return (Object.keys(toolFields) as ToolName[]).map(name => {
+    const fields: readonly string[] = toolFields[name];
+    const properties = Object.fromEntries(fields.map(k => [k, { type: k === 'confirmed' ? 'boolean' : 'string',
+      ...(k === 'queue' ? { enum: queues } : k === 'status' ? { enum: ['', 'open', 'resolved'] }
+        : k === 'priority' ? { enum: ['', 'low', 'normal', 'high'] } : { description: help[k] }) }]));
+    return { type: 'function', function: { name, description: descriptions[name],
+      parameters: { type: 'object', properties, required: [...fields], additionalProperties: false } },
+      server: { method: 'POST', url: new URL('/api/support/dispatch', origin).href,
+        headers: { Authorization: 'Bearer ' + session }, body: { name, operation: '{{tool_call_id}}',
+          arguments: Object.fromEntries(fields.map(k => [k, '{{args.' + k + '}}'])) } } };
+  });
+}
+export async function sendToolRequest(uid: string, payload: object) {
+  const app = process.env.NEXT_PUBLIC_AGORA_APP_ID!;
+  const token = RtmTokenBuilder.buildToken(app, secret(), SUPPORT_SENDER, 60);
+  const response = await fetch('https://api.agora.io/dev/v2/project/' + app + '/rtm/users/' + SUPPORT_SENDER + '/peer_messages?wait_for_ack=true', {
+    method: 'POST', signal: AbortSignal.timeout(7000),
+    headers: { 'Content-Type': 'application/json', Authorization: 'agora token=' + token },
+    body: JSON.stringify({ destination: uid, enable_offline_messaging: false, payload: JSON.stringify(payload) }),
+  });
+  const result = await response.json();
+  if (!response.ok || result.result !== 'success' || result.code !== 'message_delivered') throw new Error('Tool request delivery was not confirmed.');
+}

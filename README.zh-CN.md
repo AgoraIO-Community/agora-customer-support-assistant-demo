@@ -117,7 +117,9 @@ Community 官方演示站通过 GitHub Actions 在验证通过后部署生产环
 1. **开始对话：** 选择 **Start customer support** 并允许使用麦克风。
 2. **描述问题：** 说明产品或服务的问题及已尝试的方法。
 3. **逐项排查：** 每次讨论一个有效的检查或后续步骤。如果缺少会改变答案的信息，助手会先问一个具体问题。请求明确且需要官方来源时，助手会检索 Agora 文档并提供相关链接。对于接入问题，助手会按你的平台核对要添加的功能，并说明哪些步骤缺少文档依据。
-4. **保存模拟工单：** 说 “schedule a follow-up”，听完复述后说 “confirm”。对话中点击 **Saved demo cases**，可以查看本浏览器保存的工单。要改约，先说 “check case” 加六位编号查询，再说 “reschedule”。回执提供 **Add to Google Calendar** 按钮。
+4. **保存模拟工单：** 说 “schedule a follow-up”，听完复述后说 “confirm”。对话中点击 **Customer profile & support activity → Support history**，可以查看本浏览器保存的工单。要改约，先说 “check case” 加六位编号查询，再说 “reschedule”。回执提供 **Add to Google Calendar** 按钮。
+
+打开 **Customer profile & support activity** 选择虚构的姓名和邮箱（模拟识别，不用于身份认证）。可以让 Agent 查询历史、追加工单备注、修改优先级或状态，或直接要求转人工。模拟交接记录队列、原因和摘要。发件箱展示模拟通知，不发送邮件或短信。普通咨询可以直接查文档。
 
 ### 架构
 
@@ -163,7 +165,7 @@ Next.js 签发浏览器 token，并在启动 Agora Agent 时提供场景指令�
 
 ### 如何让演示更贴近真实业务？
 
-通过 [RAG](https://docs.agora.io/en/ai/build/custom-model-integration/custom-llm)、[工具调用](https://docs.agora.io/en/ai/build/tools/custom-tools)或 [MCP](https://docs.agora.io/en/ai/build/tools/mcp-tools) 连接自己的知识库和业务服务。 添加工具时，在 [Agent 配置](app/api/invite-agent/route.ts)中将 `advancedFeatures.enable_tools` 设为 `true`。
+通过 [RAG](https://docs.agora.io/en/ai/build/custom-model-integration/custom-llm)、[工具调用](https://docs.agora.io/en/ai/build/tools/custom-tools)或 [MCP](https://docs.agora.io/en/ai/build/tools/mcp-tools) 连接自己的知识库和业务服务。
 
 ### 如何适配自己的场景？
 

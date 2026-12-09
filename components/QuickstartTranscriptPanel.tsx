@@ -1,6 +1,5 @@
 'use client';
 
-import type { ReactNode } from 'react';
 import { ConversationPanel } from './agent-ui/conversation-panel';
 import type { VoiceState } from './status';
 import { getScenarioPresentation } from '@/lib/presentation';
@@ -17,8 +16,6 @@ type Props = {
   agentUID: string;
   state?: VoiceState;
   hidden?: boolean;
-  receipt?: ReactNode;
-  receiptAfterMessageId?: string;
 };
 
 export function QuickstartTranscriptPanel({
@@ -27,8 +24,6 @@ export function QuickstartTranscriptPanel({
   agentUID,
   state = 'ready',
   hidden,
-  receipt,
-  receiptAfterMessageId,
 }: Props) {
   const messages = currentInProgressMessage
     ? [...messageList, currentInProgressMessage]
@@ -49,10 +44,6 @@ export function QuickstartTranscriptPanel({
       hidden={hidden}
       className="demo-conversation"
       messages={transcript}
-      agentRun={receipt ? {
-        afterMessageId: receiptAfterMessageId ?? transcript.find((message) => message.role === 'agent')?.id ?? '',
-        content: receipt,
-      } : undefined}
     />
   );
 }

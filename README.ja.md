@@ -117,7 +117,9 @@ Community の公式デモは、GitHub Actions で検証に成功した後に本�
 1. **会話を開始：**  **Start customer support** を選び、マイクの使用を許可します。
 2. **問題を説明：** 製品やサービスの問題と、試した対処を伝えます。
 3. **順番に確認：** 有用な確認事項や次の手順を一つずつ相談します。回答が変わるほど重要な情報が不足している場合、アシスタントは先に一つ質問します。依頼内容が明確で公式の情報が必要な場合は、Agora のドキュメントを検索し、関連するリンクを提示します。機能の追加については、利用中のプラットフォームに合わせて調べ、資料で確認できなかった手順を明示します。
-4. **デモケースを保存：** “schedule a follow-up” と話し、読み上げを確認してから “confirm” と話します。会話中に **Saved demo cases** を開くと、このブラウザーに保存されたケースを確認できます。時間帯を変更するには、“check case” に続けて6桁の番号を伝え、検索後に “reschedule” と話します。控えには **Add to Google Calendar** が表示されます。
+4. **デモケースを保存：** “schedule a follow-up” と話し、読み上げを確認してから “confirm” と話します。会話中に **Customer profile & support activity → Support history** を開くと、このブラウザーに保存されたケースを確認できます。時間帯を変更するには、“check case” に続けて6桁の番号を伝え、検索後に “reschedule” と話します。控えには **Add to Google Calendar** が表示されます。
+
+**Customer profile & support activity** で架空の氏名とメールを選べます。これは模擬的な識別で、本人認証ではありません。履歴の照会、メモの追加、優先度とステータスの更新、担当者への引き継ぎを依頼できます。引き継ぎ先、理由、要約を記録し、送信トレイに模擬通知を表示します。実際のメールや SMS は送信しません。一般的な質問はそのままドキュメントで確認できます。
 
 ### アーキテクチャ
 
@@ -163,7 +165,7 @@ Next.js がブラウザー用トークンを発行し、Agora Agent の起動時
 
 ### 実際の業務に近づけるにはどうしますか？
 
-[RAG](https://docs.agora.io/en/ai/build/custom-model-integration/custom-llm)、[ツール呼び出し](https://docs.agora.io/en/ai/build/tools/custom-tools)、[MCP](https://docs.agora.io/en/ai/build/tools/mcp-tools) で独自のナレッジベースや業務サービスに接続します。 ツールを追加する際は [Agent 設定](app/api/invite-agent/route.ts)で `advancedFeatures.enable_tools` を `true` にします。
+[RAG](https://docs.agora.io/en/ai/build/custom-model-integration/custom-llm)、[ツール呼び出し](https://docs.agora.io/en/ai/build/tools/custom-tools)、[MCP](https://docs.agora.io/en/ai/build/tools/mcp-tools) で独自のナレッジベースや業務サービスに接続します。
 
 ### 自分の用途に合わせるにはどうしますか？
 

@@ -28,7 +28,7 @@ Use English for repository content, including documentation, code comments, UI c
 
 Provide general customer support for product or service questions, troubleshooting, missing or damaged items, returns, refunds, warranty, delivery, billing and account concerns. Do not preselect a brand or product; follow the caller's actual question and distinguish general guidance from company-specific facts.
 
-The assistant can record a simulated case and follow-up window after the caller confirms by voice. Saved cases can be retrieved and rescheduled by number in the same browser. Use sample details. Real orders, callbacks, payments, shipments and account changes require the provider’s official support channels.
+The agent uses named tools to look up fictional profiles, prepare and confirm ticket drafts, update notes, priority or status, and record simulated human handoffs. Keep model acknowledgments after the browser save. Saved cases can be retrieved and rescheduled by number in the same browser. Use sample details. Real orders, callbacks, payments, shipments and account changes require the provider’s official support channels.
 
 ## Start here
 

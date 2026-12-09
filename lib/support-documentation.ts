@@ -1,3 +1,4 @@
+import { localArgumentSchema, toolFields } from './support-tools';
 export type SupportDocument = { product?: string; title: string; href: string; section: string; excerpt: string };
 export type DocumentationResult =
   | { status: 'matched'; documents: SupportDocument[] }
@@ -29,7 +30,7 @@ export function speakableDocumentationText(text: string): string {
     parameter.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ').replace(/^appid$/i, 'app ID'));
 }
 
-export const supportResponseFormat = (products: readonly string[]) => ({
+export const supportResponseFormat = (products: readonly string[], localTools = false) => ({
   type: 'json_schema',
   json_schema: {
     name: 'agora_support_decision',
@@ -38,7 +39,8 @@ export const supportResponseFormat = (products: readonly string[]) => ({
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: { type: 'string', description: 'Search immediately when the caller identifies a feature to add. Discover the official service yourself. Ask only if different caller goals would materially change the search.', enum: ['search', 'correct', 'ask', 'reply', 'answer', 'redirect', 'follow_up'] },
+        action: { type: 'string', description: 'Search immediately when the caller identifies a feature to add. Discover the official service yourself. Ask only if different caller goals would materially change the search.', enum: ['search', 'correct', 'ask', 'reply', 'answer', 'redirect', 'wait', ...(localTools ? Object.keys(toolFields) : [])] },
+        ...(localTools ? { arguments: localArgumentSchema } : {}),
         query: {
           type: ['string', 'null'],
           description: 'Two to five index terms: capability and platform, without conversational filler. In a service facet use a short operation or quickstart. Use the existing product only if it owns that capability. Null for other decisions. Use with correct when the caller rejects the last supplied sources.',
@@ -61,7 +63,7 @@ export const supportResponseFormat = (products: readonly string[]) => ({
         },
         caseDetails: { type: ['string', 'null'], description: 'Case details marker after a failed lookup or for follow_up, otherwise null.' },
       },
-      required: ['action', 'query', 'request', 'evidence', 'platform', 'integration', 'product', 'overview', 'quickstart', 'newIssue', 'code', 'text', 'references', 'quotes', 'caseDetails'],
+      required: ['action', ...(localTools ? ['arguments'] : []), 'query', 'request', 'evidence', 'platform', 'integration', 'product', 'overview', 'quickstart', 'newIssue', 'code', 'text', 'references', 'quotes', 'caseDetails'],
     },
   },
 });

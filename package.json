@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit",
     "verify": "pnpm run doctor && pnpm run verify:template && pnpm run lint && pnpm run typecheck && pnpm run verify:api && pnpm run verify:conversation && pnpm run verify:feedback && pnpm run verify:signal && pnpm run verify:inspection && pnpm run verify:scenario && pnpm run verify:support && pnpm run build",
     "verify:scenario": "node --import tsx scripts/verify-scenario.ts",
-    "verify:support": "node --import tsx scripts/verify-support-cases.ts",
+    "verify:support": "node --import tsx scripts/verify-support-cases.ts && node --import tsx scripts/verify-support-journey.ts",
     "verify:template": "node scripts/verify-template.mjs",
     "verify:docker": "node scripts/verify-docker.mjs",
     "verify:feedback": "node --import tsx scripts/verify-feedback.ts",

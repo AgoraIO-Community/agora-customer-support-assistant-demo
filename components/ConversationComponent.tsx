@@ -43,10 +43,9 @@ import {
 } from './ConversationErrorCard';
 import { ConnectionStatusPanel } from './ConnectionStatusPanel';
 import { QuickstartConversationLayout } from './QuickstartConversationLayout';
-import { SavedSupportCasesDialog } from './SavedSupportCasesDialog';
-import { SupportCaseReceipts } from './SupportCaseReceipts';
 import { mapSignalState, type MicrophoneState } from '@/lib/agent-signal';
-import { createSupportWorkflow } from '@/lib/support-workflow';
+import { createSupportClient, BUSINESS_RESULT } from '@/lib/support-client';
+import { readLocalCall } from '@/lib/support-tools';
 import {
   correctDocumentationSearch, documentationCandidates, documentationSourceContext, findProductOverview, DOC_RESULT_PREFIX, hasCallerEvidence, readSupportDecision,
   refineDocumentationSearch, resolveGroundedSources, searchUsesClarification, speakableDocumentationText, type DocumentationResult,
@@ -116,9 +115,8 @@ export default function ConversationComponent({
   onTokenWillExpire,
   onEndConversation,
   onBuild,
-  supportCases,
-  supportError,
-  onSupportCase,
+  getIdentity,
+  onToolActivity,
   onSupportError,
   ending = false,
   sessionTimeRemaining = 600,
@@ -131,7 +129,6 @@ export default function ConversationComponent({
   const remoteUsers = useRemoteUsers();
   const [isEnabled, setIsEnabled] = useState(true);
   const [conversationOpen, setConversationOpen] = useState(true);
-  const [caseActivity, setCaseActivity] = useState<{ caseId: string; afterMessageId: string }>();
   const [micPending, setMicPending] = useState(false);
   const [isAgentConnected, setIsAgentConnected] = useState(false);
   const [isConnectionDetailsOpen, setIsConnectionDetailsOpen] = useState(false);
@@ -312,7 +309,7 @@ export default function ConversationComponent({
     if (!isReady || !joinSuccess) return;
 
     let cancelled = false;
-    let supportWorkflow: ReturnType<typeof createSupportWorkflow> | undefined;
+    let detachSupport: (() => void) | undefined;
     let lookupController: AbortController | undefined;
 
     (async () => {
@@ -461,18 +458,53 @@ export default function ConversationComponent({
             }
           }
         }
-        supportWorkflow = createSupportWorkflow({
-          storage: () => window.localStorage,
-          speak,
-          saved: (record, afterMessageId) => {
-            setCaseActivity({ caseId: record.id, afterMessageId });
-            onSupportCase(record);
+        let pendingBusinessReply = false;
+        let handoffReceipt: string | undefined;
+        const receive = createSupportClient({
+          storage: window.localStorage, identity: getIdentity, uid: agoraData.uid, channel: agoraData.channel,
+          active: () => !cancelled, display: onToolActivity,
+          async acknowledge(entry) {
+            pendingBusinessReply = true;
+            const record = entry.result.ticket;
+            handoffReceipt = entry.call.name === 'escalate_ticket' && entry.result.status === 'saved' && record?.handoff
+              ? 'Your demo ticket ' + record.id + ' was assigned to the simulated ' + record.handoff.queue
+                + ' queue. Handoff summary: ' + record.handoff.summary + ' You can see the message in the simulated outbox.'
+              : undefined;
+            // Expose the durable outcome to the model only after local persistence.
+            const { operations: _operations, notices: _notices, ...ticket } = entry.result.ticket ?? {};
+            await ai.think(agentUID, {
+              text: BUSINESS_RESULT + JSON.stringify({ operation: entry.operation, tool: entry.call.name,
+                ...entry.result, callerRequest: round?.callerText,
+                instruction: entry.result.status === 'profile'
+                  ? 'Customer identified. Continue the caller request now. For a person, call escalate_ticket with the reason and summary. An unrelated historical ticket is not the current issue.'
+                  : entry.result.status === 'review' ? 'Read back the draft. Mention a follow-up time only when followUpScheduled is true. Ask for confirmation, then wait for a new caller turn.'
+                  : 'Answer the caller with this result. For a successful handoff describe the simulated queue, ticket number and summary. Do not imply that a real person will respond. Do not repeat a completed tool call.',
+                ticket: entry.result.ticket ? ticket : undefined,
+                history: entry.result.history?.slice(0, 12).map(t => ({ id: t.id, issue: t.issue, status: t.status })) }),
+              onListeningAction: ThinkListeningAction.APPEND, onThinkingAction: ThinkThinkingAction.INTERRUPT,
+              onSpeakingAction: ThinkSpeakingAction.INTERRUPT,
+            });
           },
-          error: onSupportError,
         });
+        const toolFailure = () => {
+          if (cancelled) return;
+          onSupportError('The tool result could not be confirmed. Check your saved ticket before retrying.');
+          void speak('I could not confirm the tool result. Please check the saved ticket.').catch(() => {});
+        };
+        const onRequest = (event: { publisher: string; message: string | Uint8Array }) => {
+          if (event.publisher !== 'support-desk' || cancelled) return;
+          try {
+            const data = JSON.parse(typeof event.message === 'string' ? event.message : new TextDecoder().decode(event.message));
+            if (data.object === 'support.tool' && data.channel === agoraData.channel && typeof data.operation === 'string' && typeof data.request === 'string') {
+              void receive(data.operation, data.request).catch(toolFailure);
+            }
+          } catch { /* Unrelated RTM message. */ }
+        };
+        rtmClient.addEventListener('message', onRequest);
+        detachSupport = () => rtmClient.removeEventListener('message', onRequest);
         ai.on(AgoraVoiceAIEvents.TRANSCRIPT_UPDATED, (transcript) => {
           setRawTranscript(transcript.flatMap(item => {
-            if (typeof item.text !== 'string' || item.text.startsWith(DOC_RESULT_PREFIX)) return [];
+            if (typeof item.text !== 'string' || (item.text.startsWith(DOC_RESULT_PREFIX) || item.text.startsWith(BUSINESS_RESULT))) return [];
             if (item.uid !== agentUID) return [item];
             if (item.text.trimStart().startsWith('{')) return [];
             const key = item.stream_id + ':' + item.turn_id;
@@ -484,7 +516,7 @@ export default function ConversationComponent({
             }
             return [{ ...item, text: sourcedTranscript.get(key) ?? item.text }];
           }));
-          if (cancelled || !supportWorkflow) return;
+          if (cancelled) return;
           for (const item of transcript) {
             if (typeof item.text !== 'string') continue;
             const metadata = item.metadata;
@@ -492,7 +524,7 @@ export default function ConversationComponent({
             const agent = metadata?.object === MessageType.AGENT_TRANSCRIPTION && item.uid === agentUID;
             // Text mode marks intermediate ASR chunks END too. Use the source payload.
             if (user) {
-              if (metadata.final !== true || item.text.startsWith(DOC_RESULT_PREFIX)) continue;
+              if (metadata.final !== true || (item.text.startsWith(DOC_RESULT_PREFIX) || item.text.startsWith(BUSINESS_RESULT))) continue;
             } else {
               if (!agent || metadata.turn_status !== TurnStatus.END) continue;
             }
@@ -502,14 +534,21 @@ export default function ConversationComponent({
             if (user) {
               lookupController?.abort();
               lookupController = undefined;
-              round = supportWorkflow.handlesCommand(item.text)
-                ? undefined
-                : { callerText: item.text, followsClarification: awaitingClarification, documents: new Map(), excludedLinks: lastCitation?.excludedLinks ?? new Set() };
-              if (round) awaitingClarification = false;
-              const uid = item.uid === '0' ? client.uid : item.uid;
-              const messageId = `${Number(uid) || 0}-${item.turn_id}`;
-              void supportWorkflow.userTurn(item.text, messageId);
+              pendingBusinessReply = false;
+              round = { callerText: item.text, followsClarification: awaitingClarification, documents: new Map(), excludedLinks: lastCitation?.excludedLinks ?? new Set() };
+              awaitingClarification = false;
             } else {
+              if (item.text.trimStart().startsWith('{')) {
+                try {
+                  const command = JSON.parse(item.text);
+                  if (command.action === 'wait') continue;
+                  const toolCall = agoraData.supportProof && readLocalCall(command);
+                  if (agoraData.supportProof && toolCall) {
+                    void receive(agoraData.channel + ':' + key, agoraData.supportProof, toolCall).catch(toolFailure);
+                    continue;
+                  }
+                } catch { /* A partial or ordinary reply cannot invoke tools. */ }
+              }
               const decision = readSupportDecision(item.text);
               if (!decision) {
                 if (round && !round.done && item.text.trimStart().startsWith('{')) {
@@ -518,22 +557,18 @@ export default function ConversationComponent({
                   lookupController?.abort();
                   lookupController = undefined;
                   void speak('I could not prepare a reply to that. Could you try again?').catch(() => {});
-                } else if (!item.text.trimStart().startsWith('{')) {
-                  supportWorkflow.agentTurn(item.text);
                 }
+                continue;
+              }
+              if (pendingBusinessReply && (decision.action === 'reply' || decision.action === 'ask')) {
+                pendingBusinessReply = false;
+                finishRound();
+                const reply = handoffReceipt ?? decision.text;
+                handoffReceipt = undefined;
+                if (reply) void speak(reply).catch(() => {});
                 continue;
               }
               if (!round || round.done) continue;
-              if (decision.action === 'follow_up' && !round.search) {
-                finishRound();
-                if (supportWorkflow.hasPendingCase()) {
-                  void speak('A ticket draft is already in progress. What would you like to check?').catch(() => {});
-                } else {
-                  if (decision.caseDetails) supportWorkflow.agentTurn(decision.caseDetails);
-                  void supportWorkflow.userTurn('schedule a follow-up');
-                }
-                continue;
-              }
               if (!round.status) {
                 if (round.search) continue;
                 if (decision.action === 'search' || decision.action === 'correct') {
@@ -605,8 +640,8 @@ export default function ConversationComponent({
               if (previousSearch) unsuccessfulQueries.push(previousSearch.query);
               const queries = unsuccessfulQueries;
               if (queries.length >= 3) unsuccessfulQueries = [];
-              if (queries.length >= 3 && !supportWorkflow.hasPendingCase()) {
-                void supportWorkflow.offerFollowUp(queries, decision.action === 'ask' ? decision.caseDetails : undefined);
+              if (queries.length >= 3) {
+                void speak('I could not verify a solution. Would you like me to hand this to a simulated human support queue?').catch(() => {});
               } else {
                 awaitingClarification = decision.action === 'ask';
                 void speak(decision.action === 'ask'
@@ -706,7 +741,7 @@ export default function ConversationComponent({
     return () => {
       cancelled = true;
       lookupController?.abort();
-      supportWorkflow?.stop();
+      detachSupport?.();
       try {
         const ai = AgoraVoiceAI.getInstance();
         if (ai) {
@@ -987,13 +1022,6 @@ export default function ConversationComponent({
 
   useClientEvent(client, 'token-privilege-will-expire', handleTokenWillExpire);
 
-  const visibleCase = caseActivity
-    ? supportCases.find((record) => record.id === caseActivity.caseId)
-    : undefined;
-  const receipt = visibleCase || supportError
-    ? <SupportCaseReceipts records={visibleCase ? [visibleCase] : []} error={supportError} inline />
-    : null;
-
   const handleEndConversation = useCallback(async () => {
     await onEndConversation();
   }, [onEndConversation]);
@@ -1001,7 +1029,6 @@ export default function ConversationComponent({
   return (
     <QuickstartConversationLayout
       feedback={feedback}
-      headingAction={supportCases.length > 0 ? <SavedSupportCasesDialog records={supportCases} /> : undefined}
       statusPanel={
         <div className="demo-session-meta">
           <span
@@ -1037,8 +1064,6 @@ export default function ConversationComponent({
             messageList={messageList}
             currentInProgressMessage={currentInProgressMessage}
             agentUID={agentUID}
-            receipt={receipt}
-            receiptAfterMessageId={caseActivity?.afterMessageId}
             state={voiceState}
             hidden={!conversationOpen}
           />

@@ -14,11 +14,11 @@ Open the [live demo](https://agora-customer-support-assistant-de.vercel.app/) or
 - I already use Agora RTC in a web app. How do I add real-time captions?
 - My Agora Web SDK app joins a channel, but remote audio is silent. What should I check first?
 
-If a problem still needs follow-up, say “schedule a follow-up,” then “confirm” after the readback. Open **Saved demo cases** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” You can also use the calendar link on the receipt to set a reminder.
+If a problem still needs follow-up, say “schedule a follow-up,” then “confirm” after the readback. Open **Customer profile & support activity → Support history** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” You can also use the calendar link on the receipt to set a reminder.
 
 ## 3. Architecture & Tech Stack
 
-The browser uses Agora RTC for audio and RTM for transcript, Agent events and direct speech. The browser processes finalized voice turns for simulated support cases. Next.js provides a stateless receipt route, and localStorage preserves the result in this browser.
+The model invokes named support tools. The server validates them, and the browser saves confirmed changes and displays receipts and simulated notifications.
 
 Next.js 16, React 19, TypeScript, agora-agents, Agora RTC/RTM and the adopted agent-ui components provide the existing voice lifecycle.
 
@@ -53,7 +53,7 @@ Each session ends automatically after 10 minutes; choose Start again to continue
 
 ## 7. Customize for Your Business
 
-Edit lib/agent-config.ts for the role, workflow, greeting and static public reference material. Edit lib/presentation.ts for the scenario entry and visible identity. Keep lib/runtime-profile.ts aligned with the invite route. Adding business integrations is outside this first version.
+Edit lib/agent-config.ts for the role, workflow, greeting and static public reference material. Edit lib/presentation.ts for the scenario entry and visible identity. Keep lib/runtime-profile.ts aligned with the invite route. Replace the business operations in lib/support-tools.ts to connect your own support services.
 
 ## 8. Deployment & Validation
 
