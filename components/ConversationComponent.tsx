@@ -458,12 +458,22 @@ export default function ConversationComponent({
             }
           }
         }
+        let callerTurn = '';
+        const nativeReplySources = new Map<string, string>();
+        let nativeCitation: { caller: string; markers: string } | undefined;
         let pendingBusinessReply = false;
         let handoffReceipt: string | undefined;
         const receive = createSupportClient({
           storage: window.localStorage, identity: getIdentity, uid: agoraData.uid, channel: agoraData.channel,
-          active: () => !cancelled, display: onToolActivity,
+          active: () => !cancelled, callerTurn: () => callerTurn, display: onToolActivity,
           async acknowledge(entry) {
+            if (!agoraData.supportProof) {
+              if (entry.result.status === 'cited' && entry.result.sources) {
+                const citations = entry.result.sources.map(s => '{DOC|' + s.title.replace(/[{}|]/g, '') + '|' + s.href + '}').join(' ');
+                nativeCitation = { caller: callerTurn, markers: citations };
+              }
+              return;
+            }
             pendingBusinessReply = true;
             const record = entry.result.ticket;
             handoffReceipt = entry.call.name === 'escalate_ticket' && entry.result.status === 'saved' && record?.handoff
@@ -489,25 +499,36 @@ export default function ConversationComponent({
         const toolFailure = () => {
           if (cancelled) return;
           onSupportError('The tool result could not be confirmed. Check your saved ticket before retrying.');
-          void speak('I could not confirm the tool result. Please check the saved ticket.').catch(() => {});
+          if (agoraData.supportProof) void speak('I could not confirm the tool result. Please check the saved ticket.').catch(() => {});
         };
         const onRequest = (event: { publisher: string; message: string | Uint8Array }) => {
           if (event.publisher !== 'support-desk' || cancelled) return;
           try {
             const data = JSON.parse(typeof event.message === 'string' ? event.message : new TextDecoder().decode(event.message));
             if (data.object === 'support.tool' && data.channel === agoraData.channel && typeof data.operation === 'string' && typeof data.request === 'string') {
-              void receive(data.operation, data.request).catch(toolFailure);
+              void receive(data.operation, data.request, undefined, data.deadline).catch(toolFailure);
             }
           } catch { /* Unrelated RTM message. */ }
         };
         rtmClient.addEventListener('message', onRequest);
         detachSupport = () => rtmClient.removeEventListener('message', onRequest);
         ai.on(AgoraVoiceAIEvents.TRANSCRIPT_UPDATED, (transcript) => {
+          let transcriptCaller = '';
           setRawTranscript(transcript.flatMap(item => {
             if (typeof item.text !== 'string' || (item.text.startsWith(DOC_RESULT_PREFIX) || item.text.startsWith(BUSINESS_RESULT))) return [];
-            if (item.uid !== agentUID) return [item];
+            if (item.uid !== agentUID) {
+              if (item.metadata?.object === MessageType.USER_TRANSCRIPTION && item.metadata.final === true) transcriptCaller = item.uid + ':' + item.stream_id + ':' + item.turn_id;
+              return [item];
+            }
             if (item.text.trimStart().startsWith('{')) return [];
             const key = item.stream_id + ':' + item.turn_id;
+            if (nativeCitation && nativeCitation.caller === transcriptCaller && item.text.trim()
+                && item.metadata?.object === MessageType.AGENT_TRANSCRIPTION && !completedTurns.has(item.uid + ':' + key)) {
+              nativeReplySources.set(key, nativeCitation.markers);
+              nativeCitation = undefined;
+            }
+            const nativeMarkers = nativeReplySources.get(key);
+            if (nativeMarkers) return [{ ...item, text: item.text + ' ' + nativeMarkers }];
             const spokenKey = speechKey(item.text);
             const sourcedReply = sentReplies.get(spokenKey);
             if (sourcedReply) {
@@ -531,6 +552,10 @@ export default function ConversationComponent({
             const key = item.uid + ':' + item.stream_id + ':' + item.turn_id;
             if (completedTurns.has(key)) continue;
             completedTurns.add(key);
+            if (user) callerTurn = key;
+            // Native TTS owns the reply. Parsing or replaying native agent speech here
+            // can flush an in-flight function call from the very same completion.
+            if (!agoraData.supportProof) continue;
             if (user) {
               lookupController?.abort();
               lookupController = undefined;

@@ -1,5 +1,6 @@
 'use client';
 
+import { SessionTicket } from './SessionTicket';
 import { CustomerDesk } from './CustomerDesk';
 import { SAMPLE_IDENTITY, type Activity } from '@/lib/support-client';
 import { type ReactNode } from 'react';
@@ -306,9 +307,12 @@ export default function LandingPage() {
     };
   }, [showConversation, agoraData, handleEndConversation]);
 
+  const lastTicket = events.find(entry => entry.result.ticket && (entry.result.status === 'saved' || entry.result.status === 'found'))?.result.ticket;
+  const endedTicket = lastTicket && (supportCases.find(ticket => ticket.id === lastTicket.id) ?? lastTicket);
   return (
     <ScenarioShell ui={ui} active={showConversation} loading={isLoading} error={error} disabled={false} onStart={handleStartConversation} endedByTimeout={endedByTimeout}
       onBuild={openBuild} buildOpen={buildOpen} onBuildOpenChange={setBuildOpen} onCloseBuildAutoFocus={restoreBuildFocus}
+      endedTicket={endedTicket}
       desk={<CustomerDesk identity={identity} events={events} records={supportCases} error={supportError} change={next => {
         identityRef.current = next; setIdentity(next); setEvents([]);
       }} />}
@@ -347,7 +351,7 @@ function useScenarioUi() {
 
 type ScenarioUi = ReturnType<typeof useScenarioUi>;
 
-function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, onBuild, buildOpen, onBuildOpenChange, onCloseBuildAutoFocus, children, desk, endedByTimeout = false }: {
+function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, onBuild, buildOpen, onBuildOpenChange, onCloseBuildAutoFocus, children, desk, endedTicket, endedByTimeout = false }: {
   ui: ScenarioUi;
   active: boolean;
   loading: boolean;
@@ -360,6 +364,7 @@ function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, 
   onCloseBuildAutoFocus: (event: Event) => void;
   children: ReactNode;
   desk: ReactNode;
+  endedTicket?: SupportCase;
   endedByTimeout?: boolean;
 }) {
   const scenario = getScenarioPresentation();
@@ -397,19 +402,23 @@ function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, 
                 )}
               </div>
             </div>
-            <ConversationPanel id="last-session-transcript" name={scenario.name} messages={inspection.messages} pending={false} voiceState="ended" className="demo-conversation" />
+            {endedTicket && <SessionTicket ticket={endedTicket} />}
+            <PostCallFeedback />
+            {inspection.messages.length > 0 && <details className="ended-transcript">
+              <summary>Conversation transcript</summary>
+              <ConversationPanel id="last-session-transcript" name={scenario.name} messages={inspection.messages} pending={false} voiceState="ended" className="demo-conversation" />
+            </details>}
             <div className="demo-ended-actions">
               <Button variant="outline" disabled={disabled || loading} onClick={onStart}>Start again</Button>
               <Button onClick={onBuild}>Build Now</Button>
             </div>
-            <PostCallFeedback />
           </section>
         ) : (
           <>
             <QuickstartPreCallCard scenario={scenario} isLoading={loading} disabled={disabled} error={error} onStart={onStart} onBuild={onBuild} onRequestUseCase={() => setFeedbackPlacement('pre_call')} />
           </>
         )}
-        {desk}
+        {inspection.lifecycle !== 'ended' && desk}
       </ConversationWorkspace>
       <ScenarioInspector scenario={scenario} snapshot={inspection} outcome={ui.outcome} onOutcomeChange={ui.setOutcome} open={inspectorOpen} onOpenChange={setInspectorOpen} />
       <DeveloperGuide scenario={scenario} open={buildOpen} onOpenChange={onBuildOpenChange} onCloseAutoFocus={onCloseBuildAutoFocus} />

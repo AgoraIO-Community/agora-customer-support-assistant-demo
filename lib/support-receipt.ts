@@ -1,0 +1,60 @@
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { unstable_cache } from 'next/cache';
+import type { ToolCall, ToolResult } from './support-tools';
+
+// Only ciphertext is shared between callback instances. Ticket storage remains in the browser.
+const receiptKey = (request: string) => createHmac('sha256', process.env.NEXT_AGORA_APP_CERTIFICATE!)
+  .update('support-receipt:' + request).digest();
+export function sealResult(request: string, result: ToolResult): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', receiptKey(request), iv);
+  const data = Buffer.concat([cipher.update(JSON.stringify(result)), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64url');
+}
+export function readResult(request: string, sealed: string): ToolResult {
+  const bytes = Buffer.from(sealed, 'base64url');
+  const decipher = createDecipheriv('aes-256-gcm', receiptKey(request), bytes.subarray(0,12));
+  decipher.setAuthTag(bytes.subarray(12,28));
+  return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString());
+}
+
+type Confirmation = { sealed: string; failed: boolean };
+const notConfirmed = new Error('No browser acknowledgment yet.');
+export async function receiptCache(request: string, acknowledgment?: Confirmation): Promise<Confirmation | undefined> {
+  // Immutable, unique per dispatch. Misses throw so the Data Cache never caches a negative lookup.
+  const key = createHash('sha256').update(request).digest('hex');
+  const entry = unstable_cache(async () => {
+    if (!acknowledgment) throw notConfirmed;
+    return acknowledgment;
+  }, ['support-confirmation-v1', key], { revalidate: 30 });
+  try { return await entry(); } catch (error) {
+    if (error !== notConfirmed) throw error;
+  }
+}
+
+export async function waitForReceipt(request: string, deadline: number, call: ToolCall, read = receiptCache) {
+  const unconfirmed = { status: 'save_unconfirmed', message: 'Browser confirmation did not arrive. Check the saved ticket before trying again.' };
+  if (Date.now() >= deadline) return unconfirmed;
+  const timeout = AbortSignal.timeout(deadline - Date.now());
+  const expired = new Promise<undefined>(resolve => timeout.addEventListener('abort', () => resolve(undefined), {once:true}));
+  while (!timeout.aborted) {
+    const receipt = await Promise.race([read(request), expired]);
+    if (timeout.aborted || Date.now() >= deadline) break;
+    if (receipt) {
+      if (receipt.failed) return { status: 'error', message: 'The browser could not save the ticket. Check storage and retry.' };
+      const result = readResult(request, receipt.sealed);
+      if (result.status !== 'ready_to_save') return result;
+      const ticket = result.ticket;
+      if (call.name === 'escalate_ticket' && ticket?.handoff) return { ...result, status: 'saved', simulated: true,
+        message: 'Demo ticket ' + ticket.id + ' was assigned to the simulated ' + ticket.handoff.queue + ' queue. ' + ticket.handoff.summary,
+        instruction: 'Speak the message verbatim. This demo does not connect a real person or arrange a callback.' };
+      if (call.name === 'update_ticket' && !call.arguments.draftId && call.arguments.status && ticket?.status) {
+        return { ...result, status: 'saved', message: 'Demo ticket ' + ticket.id + ' is now ' + ticket.status + '.' };
+      }
+      return { ...result, status: 'saved', message: 'Saved in this browser.' };
+    }
+    await Promise.race([delay(250), expired]);
+  }
+  return unconfirmed;
+}

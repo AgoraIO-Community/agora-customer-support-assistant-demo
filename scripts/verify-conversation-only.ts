@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Agent } from 'agora-agents';
 import { NextRequest } from 'next/server';
-import { getScenarioConfig, getScenarioPrompt } from '../lib/agent-config';
+import { getScenarioConfig, getScenarioPrompt, getHostedSupportPrompt } from '../lib/agent-config';
 import { getScenarioPresentation } from '../lib/presentation';
 import { supportResponseFormat } from '../lib/support-documentation';
 
@@ -53,17 +53,22 @@ async function main() {
       assert.equal(actual.advancedFeatures?.enable_rtm, true);
       if (origin) {
         assert.equal(actual.advancedFeatures?.enable_tools, true);
-        assert.equal(actual.llm?.tools?.length, 9);
+        assert.equal(actual.llm?.tools?.length, 11);
         assert.ok(actual.llm?.tools?.every(t => t.server.url === 'https://support.example.test/api/support/dispatch'));
       } else {
         assert.equal(actual.llm?.tools, undefined);
         assert.ok(result.supportProof);
       }
       assert.equal(actual.llm?.max_history, 50);
-      assert.deepEqual(actual.llm?.params?.response_format, supportResponseFormat(['new-index-facet'], !origin));
+      assert.deepEqual(actual.llm?.params?.response_format, origin ? undefined : supportResponseFormat(['new-index-facet'], true));
+      if (origin) {
+        assert.equal(actual.llm?.params?.parallel_tool_calls, false);
+        assert.ok(actual.llm?.tools?.some(t => t.function.name === 'search_documentation'));
+        assert.ok(actual.llm?.tools?.some(t => t.function.name === 'cite_documentation'));
+      }
       assert.deepEqual(actual.tts?.skip_patterns, [5]);
       assert.deepEqual((sessionOptions as { remoteUids: string[] }).remoteUids, ['voice-user']);
-      assert.ok(actual.instructions?.startsWith(getScenarioPrompt(config.id)));
+      assert.ok(actual.instructions?.startsWith(origin ? getHostedSupportPrompt(['new-index-facet']) : getScenarioPrompt(config.id)));
     }
     assert.equal(starts, 2);
     assert.equal(facetReads, 1);

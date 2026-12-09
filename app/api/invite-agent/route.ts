@@ -11,7 +11,7 @@ import { ConvoAITokenBuilder } from 'agora-token';
 import { ClientStartRequest, AgentResponse } from '@/types/conversation';
 import { DEFAULT_AGENT_UID, TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
 import { RUNTIME_PROFILE } from '@/lib/runtime-profile';
-import { getScenarioConfig, getScenarioPrompt } from '@/lib/agent-config';
+import { getScenarioConfig, getScenarioPrompt, getHostedSupportPrompt } from '@/lib/agent-config';
 import { supportResponseFormat } from '@/lib/support-documentation';
 import { supportDefinitions, signSupport } from '@/lib/support-dispatch';
 import { getDocumentationFacets } from '@/lib/agent-tools';
@@ -71,9 +71,9 @@ export async function POST(request: NextRequest) {
     // Omit vendor API keys for supported models — AgentKit infers reseller presets on start (see Agora Console / billing).
     const agent = new Agent({
       client,
-      instructions: getScenarioPrompt(scenario.id) + (local
-        ? '\nFor business operations choose the exact function name as action and put inputs in arguments. Set irrelevant arguments to null. For speaking and documentation decisions use arguments null. To request a person, first lookup_customer if needed and then escalate_ticket.'
-        : '\nUse the registered functions for business actions. A pending function result means wait for the application support tool result; use action wait with text null while waiting.'),
+      instructions: local
+        ? getScenarioPrompt(scenario.id) + '\nFor business operations choose the exact function name as action and put inputs in arguments. Set irrelevant arguments to null. For speaking and documentation decisions use arguments null.'
+        : getHostedSupportPrompt(documentationFacets),
       greeting: scenario.greeting,
       failureMessage: 'Please wait a moment.',
       // VAD controls how the agent detects the start and end of a user's turn.
@@ -130,7 +130,7 @@ export async function POST(request: NextRequest) {
           tools,
           params: {
             max_tokens: 650,
-            response_format: supportResponseFormat(documentationFacets, local),
+            ...(local ? { response_format: supportResponseFormat(documentationFacets, true) } : { parallel_tool_calls: false }),
             temperature: 0.2,
           },
         }),

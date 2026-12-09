@@ -39,7 +39,7 @@ export const supportResponseFormat = (products: readonly string[], localTools = 
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: { type: 'string', description: 'Search immediately when the caller identifies a feature to add. Discover the official service yourself. Ask only if different caller goals would materially change the search.', enum: ['search', 'correct', 'ask', 'reply', 'answer', 'redirect', 'wait', ...(localTools ? Object.keys(toolFields) : [])] },
+        action: { type: 'string', description: 'Search immediately when the caller identifies a feature to add. Discover the official service yourself. Ask only if different caller goals would materially change the search.', enum: ['search', 'correct', 'ask', 'reply', 'answer', 'redirect', 'offer_handoff', 'wait', ...(localTools ? Object.keys(toolFields) : [])] },
         ...(localTools ? { arguments: localArgumentSchema } : {}),
         query: {
           type: ['string', 'null'],
@@ -153,6 +153,7 @@ export type SupportDecision =
 export function readSupportDecision(text: string): SupportDecision | undefined {
   try {
     const value = JSON.parse(text);
+    if (value?.action === 'offer_handoff') return { action: 'ask', text: 'Would you like me to hand this issue to a simulated human support queue?' };
     const product = isDocumentationFacet(value?.product) ? value.product : undefined;
     const query = typeof value?.query === 'string' ? value.query.trim() : '';
     const search = query || (value?.overview === true && product ? productOverviewQuery(product) : '');

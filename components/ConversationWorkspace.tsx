@@ -39,7 +39,7 @@ export function ConversationWorkspace({
       className={`demo-workspace ${ready ? 'demo-workspace-ready' : 'demo-workspace-session'}`}
     >
       <div className="demo-main-content">{children}</div>
-      <aside className="demo-sidebar" aria-label={`${scenario.name} activity`}>
+      {inspection.lifecycle !== 'ended' && <aside className="demo-sidebar" aria-label={`${scenario.name} activity`}>
         <section className="demo-agent" aria-label="Agent activity">
           <div className="demo-agent-control">
             <Button
@@ -63,7 +63,7 @@ export function ConversationWorkspace({
             {description ? <p>{description}</p> : null}
           </div>
         </section>
-      </aside>
+      </aside>}
     </main>
   );
 }

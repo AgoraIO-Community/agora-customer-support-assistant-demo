@@ -3,8 +3,10 @@ import { POST as runEndpoint } from '../app/api/support/execute/route';
 import { POST as dispatch } from '../app/api/support/dispatch/route';
 import { createSupportClient, SAMPLE_IDENTITY, type Activity } from '../lib/support-client';
 import { addsTicketDetail, readSupportCases, hasScheduledFollowUp, SUPPORT_STORAGE_KEY, calendarUrl, type SupportCase } from '../lib/support-cases';
+import { runDocumentationTool } from '../lib/native-documentation';
+import { readResult, sealResult, waitForReceipt } from '../lib/support-receipt';
 import { signSupport } from '../lib/support-dispatch';
-import { findSampleCustomer, readLocalCall, seedCustomers, seedHistory, type Identity, type ToolCall, type ToolName } from '../lib/support-tools';
+import { executeSupportTool, findSampleCustomer, readLocalCall, seedCustomers, seedHistory, type Identity, type ToolCall, type ToolName } from '../lib/support-tools';
 
 async function run() {
   process.env.NEXT_AGORA_APP_CERTIFICATE = 'a'.repeat(32);
@@ -48,12 +50,37 @@ async function run() {
   assert.deepEqual(readLocalCall({action:'escalate_ticket', arguments:{ticketId:'', note:'already checked', priority:null, summary:'Microphone is silent', reason:'Caller asked', queue:'Technical Support'}}),
     {name:'escalate_ticket',arguments:{ticketId:'',summary:'Microphone is silent',reason:'Caller asked',queue:'Technical Support'}});
   assert.equal(readLocalCall({action:'reply',arguments:{summary:'please open a ticket'}}),undefined);
-  assert.equal((await call('prepare_ticket',{summary:'I cannot join.'})).status,'identity_needed');
+  const firstDraft = await call('prepare_ticket',{summary:'I cannot join.'});
+  assert.equal(firstDraft.status,'review');
+  assert.equal(firstDraft.customer?.id, seedCustomers[0].id);
+  assert.equal(firstDraft.history?.[0].id, seedCustomers[0].historyId);
+  await call('cancel_draft');
   const profile = await call('lookup_customer');
   assert.equal(profile.customer?.id,seedCustomers[0].id);
   assert.equal(profile.history?.[0].id,seedCustomers[0].historyId);
   assert.equal(writes,0);
   let draft = (await call('prepare_ticket',{summary:'Request more projects',note:'Account reached twenty projects',priority:'normal'})).draft!;
+  const sameTurn = { tickets: [], identity, customerId: draft.customerId, draft, callerTurn: 'turn-1', reviewedTurn: 'turn-1' };
+  for (const [name,args] of [
+    ['prepare_ticket',{summary:'Wrong same-turn edit'}], ['create_ticket',{draftId:draft.id,confirmed:true}],
+    ['update_ticket',{ticketId:draft.id, draftId:draft.id, confirmed:true}],
+  ] as const) {
+    const repeated = executeSupportTool({name,arguments:args}, sameTurn, 'distinct-id');
+    assert.equal(repeated.status,'awaiting_confirmation'); assert.deepEqual(repeated.draft,draft); assert.equal(repeated.ticket,undefined);
+  }
+  const nextTurn = {...sameTurn,callerTurn:'turn-2'};
+  assert.equal(executeSupportTool({name:'create_ticket',arguments:{draftId:draft.id,confirmed:true}},nextTurn,'confirmed').status,'ready_to_save');
+  const doc = { title:'Setup', href:'https://docs.agora.io/en/introduction/setup', section:'Credentials', excerpt:'Open the project and select Manage credentials.' };
+  const state = { documents:[doc], excluded:[], cited:[], overview:false, searches:1 };
+  const cite = { name:'cite_documentation' as const, arguments:{reference:'1',quote:'select Manage credentials',answer:'Select Manage credentials.'} };
+  const verified = await runDocumentationTool(cite,state);
+  assert.equal(verified.status,'cited'); assert.deepEqual(verified.sources,[doc]);
+  assert.equal((await runDocumentationTool({...cite,arguments:{...cite.arguments,quote:'An unsupported statement'}},state)).status,'error');
+  assert.equal((await runDocumentationTool(cite)).status,'error');
+  const sentences = { ...state, documents:[{...doc,excerpt:'Open the project. Check the platform first. Select Manage credentials.'}] };
+  const combinedQuote = (quote:string) => runDocumentationTool({...cite,arguments:{...cite.arguments,quote}},sentences);
+  assert.equal((await combinedQuote('Open the project. Select Manage credentials.')).status,'cited');
+  assert.equal((await combinedQuote('Open the project. Delete the credentials.')).status,'error');
   assert.equal((await call('get_ticket',{ticketId:seedCustomers[0].historyId})).status,'found');
   assert.deepEqual((await call('review_ticket')).draft,draft);
   assert.equal((await call('create_ticket',{draftId:draft.id,confirmed:false})).status,'error');
@@ -124,9 +151,13 @@ async function run() {
     const native=signSupport(session);
     const invoke=()=>dispatch(new Request('http://localhost/api/support/dispatch',{method:'POST',headers:{authorization:'Bearer '+native},
       body:JSON.stringify({name:'lookup_customer',arguments:{},operation:'sdk-lookup'})}));
-    assert.equal((await (await invoke()).json()).status,'pending');
-    await receive(delivered[0].operation,delivered[0].request);
-    assert.equal(acks.at(-1)?.result.status,'profile');
+    const sealed = sealResult('test-operation', { status: 'ready_to_save', message: 'Validated.', ticket: opened });
+    assert.equal(readResult('test-operation', sealed).ticket?.id, opened.id);
+    assert.throws(() => readResult('other-operation', sealed));
+    const confirmedCreate: ToolCall = { name: 'create_ticket', arguments: save };
+    assert.equal((await waitForReceipt('test-operation', Date.now()+1000, confirmedCreate, async()=>({sealed,failed:false}))).status,'saved');
+    assert.equal((await waitForReceipt('test-operation', Date.now()+1000, confirmedCreate, async()=>({sealed,failed:true}))).status,'error');
+    assert.equal((await waitForReceipt('test-operation', Date.now()+35, confirmedCreate, async()=>undefined)).status,'save_unconfirmed');
     globalThis.fetch=async()=>Response.json({result:'failed'},{status:503});
     assert.equal((await (await invoke()).json()).status,'delivery_unconfirmed');
   } finally { globalThis.fetch=oldFetch; }

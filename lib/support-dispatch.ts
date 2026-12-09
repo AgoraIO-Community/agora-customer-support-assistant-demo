@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { LlmTool } from 'agora-agents';
 import { RtmTokenBuilder } from 'agora-token';
-import { descriptions, help, queues, toolFields, type ToolName } from './support-tools';
+import { descriptions, help, queues, hostedToolFields, type ToolName } from './support-tools';
 
 type Session = { local?: boolean; channel: string; uid: string; exp: number };
 const secret = () => {
@@ -28,14 +28,14 @@ export function supportSession(token: unknown): Session | undefined {
 }
 export const SUPPORT_SENDER = 'support-desk';
 export function supportDefinitions(origin: string, session: string): LlmTool[] {
-  return (Object.keys(toolFields) as ToolName[]).map(name => {
-    const fields: readonly string[] = toolFields[name];
-    const properties = Object.fromEntries(fields.map(k => [k, { type: k === 'confirmed' ? 'boolean' : 'string',
-      ...(k === 'queue' ? { enum: queues } : k === 'status' ? { enum: ['', 'open', 'resolved'] }
+  return (Object.keys(hostedToolFields) as ToolName[]).map(name => {
+    const fields: readonly string[] = hostedToolFields[name];
+    const properties = Object.fromEntries(fields.map(k => [k, { type: ['confirmed','quickstart','overview','integration'].includes(k) ? 'boolean' : 'string',
+      ...(k === 'mode' ? { enum: ['new','refine','correct'] } : k === 'queue' ? { enum: queues } : k === 'status' ? { enum: ['', 'open', 'resolved'] }
         : k === 'priority' ? { enum: ['', 'low', 'normal', 'high'] } : { description: help[k] }) }]));
     return { type: 'function', function: { name, description: descriptions[name],
       parameters: { type: 'object', properties, required: [...fields], additionalProperties: false } },
-      server: { method: 'POST', url: new URL('/api/support/dispatch', origin).href,
+      server: { method: 'POST', timeout_ms: 18000, url: new URL('/api/support/dispatch', origin).href,
         headers: { Authorization: 'Bearer ' + session }, body: { name, operation: '{{tool_call_id}}',
           arguments: Object.fromEntries(fields.map(k => [k, '{{args.' + k + '}}'])) } } };
   });

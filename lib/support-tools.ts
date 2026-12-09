@@ -28,8 +28,10 @@ export const toolFields = {
   escalate_ticket: ['ticketId', 'summary', 'reason', 'queue'],
 } as const;
 export const descriptions: Record<ToolName, string> = {
-  lookup_customer: 'Load the fictional name/email selected on the page, profile and history. No identity arguments.',
-  prepare_ticket: 'Prepare or edit a ticket draft. Read back the result and wait for explicit confirmation.',
+  search_documentation: 'Search official Agora documentation for product questions, troubleshooting, SDK requirements or how to do something. No customer or ticket is needed.',
+  cite_documentation: 'Verify a source number and verbatim excerpt supporting the spoken answer. After verification say the returned answer to the caller.',
+  lookup_customer: 'Only for a customer record or ticket operation. Load the fictional name/email selected on the page, profile and history. No identity arguments.',
+  prepare_ticket: 'Prepare a draft immediately when asked to open a ticket. The selected fictional profile is loaded automatically. Use the issue already described as summary, even if some details are unknown. Do not ask for an optional field. Read back the review and wait for the next caller turn.',
   review_ticket: 'Show the pending draft and follow-up time without changing or confirming it.',
   cancel_draft: 'Cancel a pending draft without changing any saved ticket.',
   create_ticket: 'Save the exact reviewed draft only after explicit confirmation.',
@@ -39,6 +41,14 @@ export const descriptions: Record<ToolName, string> = {
   escalate_ticket: 'Send directly to a simulated human queue when a person is requested or an offered escalation is accepted. Empty ticketId opens a ticket.',
 };
 export const help: Record<string, string> = {
+  query: 'Short public documentation search terms for the requested task.',
+  product: 'Exact product facet or empty for cross-product search.', platform: 'Client operating system or web, if specified. Never put a product name in this field.',
+  quickstart: 'True for general getting-started instructions. False for a specific SDK requirement or operation.',
+  overview: 'True only when requesting a product overview page.',
+  integration: 'True only when adding a feature to an existing application.',
+  code: 'Exact signed error code or empty.', reference: 'Source number from the most recent search, as a string.',
+  quote: 'An exact supporting phrase from the excerpt or its quoteOptions.',
+  answer: 'Short spoken answer supported by the quoted evidence.',
   ticketId: 'CS- followed by six digits. For escalation only, empty if there is no current ticket.',
   draftId: 'ID from the latest reviewed draft. Empty for a direct note, priority or status update.',
   followUp: 'Empty for an ordinary ticket. For an explicitly requested follow-up use next or an offered ISO start timestamp.',
@@ -62,20 +72,38 @@ export function readLocalCall(command: { action?: unknown; arguments?: unknown }
   if (args !== null && (typeof args !== 'object' || Array.isArray(args))) return;
   // The local response schema has the union of all argument fields. Only pass
   // fields declared by the selected function to the same server validator.
-  const fields: readonly string[] = toolFields[command.action as ToolName];
+  const fields: readonly string[] = toolFields[command.action as keyof typeof toolFields];
   const call = { name: command.action, arguments: Object.fromEntries(
     Object.entries(args ?? {}).filter(([key, value]) => fields.includes(key) && value !== null),
   ) };
   if (validCall(call)) return call;
 }
-export type ToolName = keyof typeof toolFields;
+export const hostedToolFields = {
+  ...toolFields,
+  search_documentation: ['query', 'product', 'platform', 'code', 'quickstart', 'overview', 'integration', 'mode'],
+  cite_documentation: ['reference', 'quote', 'answer'],
+} as const;
+export type ToolName = keyof typeof hostedToolFields;
 export type ToolCall = { name: ToolName; arguments: Record<string, unknown> };
 export type ToolResult = {
-  status: 'profile' | 'review' | 'cancelled' | 'found' | 'ready_to_save' | 'saved' | 'identity_needed' | 'error';
+  status: 'profile' | 'review' | 'cancelled' | 'found' | 'ready_to_save' | 'save_unconfirmed' | 'saved' | 'identity_needed' | 'error' | 'evidence' | 'cited' | 'no_match' | 'unavailable' | 'awaiting_confirmation';
+  documentation?: DocumentState;
+  evidence?: ReturnType<typeof import('./support-documentation').documentationSourceContext>[];
+  sources?: import('./support-documentation').SupportDocument[];
   message: string; customer?: Customer; history?: SupportCase[]; ticket?: SupportCase; draft?: Draft | null;
 };
+export type DocumentState = {
+  documents: import('./support-documentation').SupportDocument[];
+  excluded: string[];
+  cited: string[];
+  overview: boolean;
+  searches: number;
+};
 export interface ToolContext {
-  identity: Identity; customerId?: string; selectedTicketId?: string; tickets: SupportCase[]; draft?: Draft;
+  callerTurn?: string;
+  reviewedTurn?: string;
+  documentation?: DocumentState;
+  identity: Identity; customerId?: string; tickets: SupportCase[]; draft?: Draft;
 }
 export function seedHistory(customer: Customer): SupportCase {
   const at = '2026-01-05T19:00:00.000Z';
@@ -87,9 +115,9 @@ export const toolError = (message: string): ToolResult => ({ status: 'error', me
 export function validCall(value: unknown): value is ToolCall {
   if (!value || typeof value !== 'object') return false;
   const { name, arguments: args } = value as ToolCall;
-  if (typeof name !== 'string' || !Object.hasOwn(toolFields, name) || !args || typeof args !== 'object' || Array.isArray(args)) return false;
-  const allowed: readonly string[] = toolFields[name];
-  return Object.keys(args).every(k => allowed.includes(k) && (k === 'confirmed' ? typeof args[k] === 'boolean'
+  if (typeof name !== 'string' || !Object.hasOwn(hostedToolFields, name) || !args || typeof args !== 'object' || Array.isArray(args)) return false;
+  const allowed: readonly string[] = hostedToolFields[name];
+  return Object.keys(args).every(k => allowed.includes(k) && (['confirmed','overview','quickstart','integration'].includes(k) ? typeof args[k] === 'boolean'
     : typeof args[k] === 'string' && args[k].length <= 320));
 }
 
@@ -100,20 +128,37 @@ function validDraft(d: Draft | undefined, customer: Customer): d is Draft {
 }
 
 export function executeSupportTool(call: ToolCall, ctx: ToolContext, operation: string, now = new Date()): ToolResult {
+  if (ctx && ctx.tickets === undefined) return toolError('Could not read saved tickets in this browser.');
   if (!validCall(call) || !/^[\w:.-]{1,160}$/.test(operation) || !ctx || !Array.isArray(ctx.tickets)
     || !ctx.tickets.every(isSupportCase)) return toolError('Invalid support request or saved record.');
   const { name, arguments: a } = call;
   const str = (key: string) => typeof a[key] === 'string' ? (a[key] as string).trim() : '';
   const customer = findSampleCustomer(ctx.identity);
   const legacy = ctx.tickets.find(t => t.id === str('ticketId') && !t.customerId);
-  if (!customer || (name !== 'lookup_customer' && customer.id !== ctx.customerId)) {
+  if (!customer) {
     if (name === 'get_ticket' && legacy) return { status: 'found', message: 'Previously saved in this browser.', ticket: legacy };
-    return { status: 'identity_needed', message: 'Choose fictional details in Customer profile, then call lookup_customer.' };
+    return { status: 'identity_needed', message: 'Select a fictional name and email in Customer profile.' };
   }
   const history = ctx.tickets.filter(t => t.customerId === customer.id);
   if (!history.some(t => t.id === customer.historyId)) history.push(seedHistory(customer));
   if (name === 'lookup_customer') return { status: 'profile', message: 'Fictional profile found.', customer, history };
+  // Resolve an already selected fictional identity as part of the requested
+  // operation, so a missing prior lookup cannot lose the caller's intent.
+  const linked = customer.id === ctx.customerId;
+  const result = executeForCustomer(call, linked ? ctx : { ...ctx, draft: undefined },
+    operation, now, customer, history, legacy);
+  return linked ? result : { ...result, customer, history };
+}
+
+function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string, now: Date,
+  customer: Customer, history: SupportCase[], legacy?: SupportCase): ToolResult {
+  const { name, arguments: a } = call;
+  const str = (key: string) => typeof a[key] === 'string' ? (a[key] as string).trim() : '';
   const draft = validDraft(ctx.draft, customer) ? ctx.draft : undefined;
+  if (draft && ctx.callerTurn && ctx.callerTurn === ctx.reviewedTurn &&
+      ['prepare_ticket', 'prepare_reschedule', 'create_ticket', 'cancel_draft', 'update_ticket'].includes(name)) {
+    return { status: 'awaiting_confirmation', message: 'The caller has not spoken since the draft was prepared. Read back the existing draft and wait for their next turn.', draft };
+  }
   const targetId = str('ticketId');
   const ticket = history.find(t => t.id === targetId) ?? legacy;
   const replay = history.find(t => t.operations?.includes(operation));
@@ -168,12 +213,11 @@ export function executeSupportTool(call: ToolCall, ctx: ToolContext, operation: 
       status: (status || ticket.status || 'open') as SupportCase['status'], notes: note ? [...(ticket.notes ?? []), note] : ticket.notes };
   } else {
     const queue = queues.find(q => q === str('queue'));
-    if (!queue || !issue || !str('reason') || (targetId && !ticket)) return fail('Provide a valid queue, reason, summary and optional existing ticket.');
-    // History lookup alone does not select an old ticket for a new incident.
-    const currentTicket = ticket?.id === ctx.selectedTicketId ? ticket : undefined;
-    const receipt = currentTicket ?? createReceipt({ id: makeId(), issue, steps: [], startsAt: windows[0] }, now);
+    if (targetId && !ticket) return fail('Ticket not found. Check the ticket number.');
+    if (!queue || !issue || !str('reason')) return fail('Provide a valid queue, reason and summary.');
+    const receipt = ticket ?? createReceipt({ id: makeId(), issue, steps: [], startsAt: windows[0] }, now);
     if (!receipt) return fail('Could not prepare the handoff.');
-    record = { ...receipt, followUpScheduled: !!currentTicket && hasScheduledFollowUp(currentTicket), customerId: customer.id, priority: receipt.priority ?? 'normal', status: 'open', updatedAt: at,
+    record = { ...receipt, followUpScheduled: !!ticket && hasScheduledFollowUp(ticket), customerId: customer.id, priority: receipt.priority ?? 'normal', status: 'open', updatedAt: at,
       handoff: { queue, reason: str('reason'), summary: issue } };
   }
   record.operations = [...(record.operations ?? []), operation];

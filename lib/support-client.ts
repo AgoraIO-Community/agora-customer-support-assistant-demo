@@ -1,5 +1,5 @@
 import { isSupportCase, readSupportCases, SUPPORT_STORAGE_KEY, type SupportCase } from './support-cases';
-import { seedCustomers, toolError, type Draft, type ToolCall, type ToolContext, type ToolResult, type Identity } from './support-tools';
+import { seedCustomers, toolError, type Draft, type DocumentState, type ToolCall, type ToolResult, type Identity } from './support-tools';
 
 export type Activity = { operation: string; call: ToolCall; result: ToolResult };
 export const BUSINESS_RESULT = 'Application support tool result: ';
@@ -7,35 +7,42 @@ export const SAMPLE_IDENTITY: Identity = { name: seedCustomers[0].name, email: s
 export function createSupportClient(options: {
   storage: Storage; channel: string; uid: string; identity: () => Identity;
   display: (entry: Activity) => void; acknowledge: (entry: Activity) => Promise<void>;
-  active: () => boolean; request?: typeof fetch;
+  active: () => boolean; callerTurn?: () => string; request?: typeof fetch;
 }) {
   let draft: Draft | undefined;
   let customerId: string | undefined;
-  let selectedTicketId: string | undefined;
   let identityKey = '';
+  let reviewedTurn: string | undefined;
+  let documentation: DocumentState | undefined;
   const completed = new Map<string, Activity>();
   let queue = Promise.resolve();
-  async function execute(operation: string, request: string, call?: ToolCall) {
+  async function execute(operation: string, request: string, expiresAt: number, call?: ToolCall) {
     if (!options.active()) return;
     const identity = options.identity();
     const key = JSON.stringify(identity);
     if (identityKey !== key) {
       draft = undefined;
       customerId = undefined;
-      selectedTicketId = undefined;
       completed.clear();
       identityKey = key;
     }
     const existing = completed.get(operation);
-    if (existing) { await options.acknowledge(existing); return; }
-    const tickets = readSupportCases(options.storage);
-    const context: ToolContext = { tickets, identity, customerId, selectedTicketId, draft };
+    if (existing && call) { await options.acknowledge(existing); return; }
+    let tickets: SupportCase[] | undefined;
+    try {
+      tickets = readSupportCases(options.storage);
+    } catch {
+      // Hosted documentation calls can execute without the browser's ticket snapshot.
+    }
+    const callerTurn = options.callerTurn?.();
+    const context = { tickets, identity, customerId, draft, callerTurn, reviewedTurn, documentation };
     const response = await (options.request ?? fetch)('/api/support/execute', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', signal: AbortSignal.timeout(Math.max(1, expiresAt - Date.now())), headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ operation, request, channel: options.channel, uid: options.uid, call, context }),
     });
     if (!response.ok) throw new Error('The server could not verify the tool request.');
-    const entry: Activity = await response.json();
+    const { sealed, deadline, ...entry } = await response.json() as Activity & { sealed?: string; deadline?: number };
+    if (Date.now() >= Math.min(deadline ?? expiresAt, expiresAt)) throw new Error('The support operation expired.');
     if (entry.operation !== operation || !entry.call || !entry.result) throw new Error('Mismatched tool response.');
     if (!options.active() || JSON.stringify(options.identity()) !== key) return;
     const result = entry.result;
@@ -43,6 +50,7 @@ export function createSupportClient(options: {
       const ticket = result.ticket;
       if (!isSupportCase(ticket)) throw new Error('Invalid ticket receipt.');
       try {
+        if (!tickets) throw new Error('Could not read saved tickets in this browser.');
         const latest = readSupportCases(options.storage);
         const previous = (records: SupportCase[]) => records.find(t => t.id === ticket.id);
         if (JSON.stringify(previous(tickets)) !== JSON.stringify(previous(latest))) {
@@ -55,23 +63,40 @@ export function createSupportClient(options: {
       }
     }
     if (entry.result.status !== 'error') {
-      if (result.ticket) selectedTicketId = result.ticket.id;
+      if (result.documentation) documentation = result.documentation;
+      if (result.status === 'review' && ['prepare_ticket','prepare_reschedule'].includes(entry.call.name)) reviewedTurn = callerTurn;
       if (result.customer) customerId = result.customer.id;
       if ('draft' in result) draft = result.draft ?? undefined;
     }
     completed.set(operation, entry);
     options.display(entry);
     await options.acknowledge(entry);
+    if (!call) {
+      if (!sealed) throw new Error('Missing signed tool result.');
+      const receipt = await (options.request ?? fetch)('/api/support/dispatch', {
+        method: 'POST', signal: AbortSignal.timeout(Math.max(1, expiresAt - Date.now())),
+        headers: { Authorization: 'SupportReceipt ' + request, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sealed, failed: result.status === 'ready_to_save' && entry.result.status !== 'saved' }),
+      });
+      if (!receipt.ok) throw new Error('Browser acknowledgment was not received.');
+    }
   }
-  return function receive(operation: string, request: string, call?: ToolCall) {
+  return function receive(operation: string, request: string, call?: ToolCall, expiresAt = Date.now() + 12000) {
     const run = async () => {
+      if (Date.now() >= expiresAt) throw new Error('The support operation expired.');
       if (typeof navigator !== 'undefined' && navigator.locks) {
-        await navigator.locks.request(SUPPORT_STORAGE_KEY, () => execute(operation, request, call));
+        await navigator.locks.request(SUPPORT_STORAGE_KEY, { signal: AbortSignal.timeout(Math.max(1, expiresAt - Date.now())) }, () => execute(operation, request, expiresAt, call));
       } else {
-        await execute(operation, request, call);
+        await execute(operation, request, expiresAt, call);
       }
     };
-    const next = queue.then(run);
+    const next = queue.then(run).catch(async error => {
+      if (!call || !options.active()) throw error;
+      const entry: Activity = { operation, call, result: { status: 'save_unconfirmed',
+        message: 'Could not confirm this operation. Check the saved ticket before retrying.' } };
+      options.display(entry);
+      await options.acknowledge(entry);
+    });
     queue = next.catch(() => {});
     return next;
   };
