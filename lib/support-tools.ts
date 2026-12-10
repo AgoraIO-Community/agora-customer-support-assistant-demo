@@ -31,14 +31,14 @@ export const descriptions: Record<ToolName, string> = {
   search_documentation: 'Search official Agora documentation for product questions, troubleshooting, SDK requirements or how to do something. No customer or ticket is needed.',
   cite_documentation: 'Verify a source number and verbatim excerpt supporting the spoken answer. After verification say the returned answer to the caller.',
   lookup_customer: 'Only for a customer record or ticket operation. Load the fictional name/email selected on the page, profile and history. No identity arguments.',
-  prepare_ticket: 'Prepare a draft immediately when asked to open a ticket. The selected fictional profile is loaded automatically. Use the issue already described as summary, even if some details are unknown. Do not ask for an optional field. Read back the review and wait for the next caller turn.',
+  prepare_ticket: 'Draft a new ticket for a new issue, or revise its unsaved draft. For changes to an existing ticket use update_ticket. The selected fictional profile is loaded automatically. Use the issue already described as summary, even if some details are unknown. Do not ask for an optional field. Read back the review and wait for the next caller turn.',
   review_ticket: 'Show the pending draft and follow-up time without changing or confirming it.',
   cancel_draft: 'Cancel a pending draft without changing any saved ticket.',
   create_ticket: 'Save the exact reviewed draft only after explicit confirmation.',
   get_ticket: 'Look up the specified six-digit CS ticket and its calendar window.',
   prepare_reschedule: 'Prepare a new follow-up window on an existing ticket. Get caller confirmation.',
-  update_ticket: 'Update notes, priority, or open/resolved status. To commit a reviewed reschedule supply draftId and confirmed.',
-  escalate_ticket: 'Send directly to a simulated human queue when a person is requested or an offered escalation is accepted. Empty ticketId opens a ticket.',
+  update_ticket: 'Apply an explicitly requested change to a saved ticket immediately. Use resolved to close it or open to reopen it. Supply the ticket number and requested changes. Leave unrelated change fields empty.',
+  escalate_ticket: 'Record a simulated handoff in this browser when a person is requested or an offered escalation is accepted. No human is contacted. Empty ticketId opens a demo ticket.',
 };
 export const help: Record<string, string> = {
   query: 'Short public documentation search terms for the requested task.',

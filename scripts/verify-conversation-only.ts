@@ -53,7 +53,24 @@ async function main() {
       assert.equal(actual.advancedFeatures?.enable_rtm, true);
       if (origin) {
         assert.equal(actual.advancedFeatures?.enable_tools, true);
-        assert.equal(actual.llm?.tools?.length, 11);
+        const tools = actual.llm?.tools ?? [];
+        const tool = (name: string) => {
+          const found = tools.find(t => t.function.name === name);
+          assert.ok(found, name);
+          return found;
+        };
+        for (const [publicName, operation, fields] of [
+          ['prepare_new_ticket', 'prepare_ticket', ['summary', 'note', 'priority', 'followUp']],
+          ['update_ticket', 'update_ticket', ['ticketId', 'status', 'priority', 'note']],
+          ['confirm_reschedule', 'update_ticket', ['ticketId', 'draftId', 'confirmed']],
+          ['record_simulated_handoff', 'escalate_ticket', ['ticketId', 'summary', 'reason', 'queue']],
+        ] as const) {
+          const definition = tool(publicName);
+          assert.equal(definition.server.body?.name, operation);
+          assert.deepEqual(definition.function.parameters?.required, fields);
+          assert.deepEqual(definition.server.body?.arguments, Object.fromEntries(fields.map(f => [f, '{{args.' + f + '}}'])));
+        }
+        assert.equal(tools.length, 12);
         assert.ok(actual.llm?.tools?.every(t => t.server.url === 'https://support.example.test/api/support/dispatch'));
       } else {
         assert.equal(actual.llm?.tools, undefined);

@@ -32,8 +32,7 @@ function hostedSession(initialRecords: string) {
       return Response.json({ acknowledged: true });
     },
   });
-  async function invoke(call: ToolCall) {
-    const operation = crypto.randomUUID();
+  async function invoke(call: ToolCall, operation: string = crypto.randomUUID()) {
     const deadline = Date.now() + 10000;
     const request = signSupport({ ...session, operation, call, deadline });
     acknowledgment = undefined;
@@ -51,24 +50,29 @@ const escalate = (ticketId: string): ToolCall => ({
 
 test('a fresh session escalates the named existing ticket', async () => {
   const ticket = { ...seedHistory(seedCustomers[0]), id: 'CS-114615', notes: ['Checked permissions.'] };
-  const other = seedHistory(seedCustomers[1]);
-  const { invoke, storage, writes } = hostedSession(JSON.stringify([ticket, other]));
+  const sameCustomerTicket = seedHistory(seedCustomers[0]);
+  const otherCustomerTicket = seedHistory(seedCustomers[1]);
+  const { invoke, storage, writes } = hostedSession(JSON.stringify([sameCustomerTicket, ticket, otherCustomerTicket]));
   assert.equal((await invoke(escalate(ticket.id))).status, 'saved');
   const records = readSupportCases(storage);
-  assert.deepEqual(records.map(t => t.id), [ticket.id, other.id]);
-  assert.deepEqual(records[0].notes, ticket.notes);
-  assert.deepEqual(records[0].notices?.map(n => n.kind), ['handoff']);
-  assert.equal((await invoke(escalate(other.id))).status, 'error');
+  assert.equal(records.length, 3);
+  const updated = records.find(t => t.id === ticket.id);
+  assert.deepEqual(updated?.notes, ticket.notes);
+  assert.deepEqual(updated?.notices?.map(n => n.kind), ['handoff']);
+  assert.deepEqual(records.find(t => t.id === sameCustomerTicket.id), sameCustomerTicket);
+  assert.deepEqual(records.find(t => t.id === otherCustomerTicket.id), otherCustomerTicket);
+  assert.equal((await invoke(escalate(otherCustomerTicket.id))).status, 'error');
   assert.equal((await invoke(escalate('CS-999999'))).status, 'error');
   assert.equal(writes(), 1);
   assert.equal((await invoke(escalate(''))).status, 'saved');
-  assert.equal(readSupportCases(storage).length, 3);
+  assert.equal(readSupportCases(storage).length, 4);
 });
 
 test('resolving a handed-off ticket confirms the saved status', async t => {
   const { invoke, storage } = hostedSession('[]');
   const handoff = await invoke(escalate(''));
   assert.equal(handoff.status, 'saved');
+  assert.match(handoff.message, /No human agent was contacted/);
   assert.match(handoff.message, /simulated Technical Support queue.*Microphone is silent/);
   const [before] = readSupportCases(storage);
   const resolved = await invoke({ name: 'update_ticket', arguments: { ticketId: before.id, status: 'resolved' } });
@@ -91,6 +95,22 @@ test('resolving a handed-off ticket confirms the saved status', async t => {
   assert.deepEqual(readSupportCases(storage), [after]);
 });
 
+test('replaying an earlier handoff does not announce the later queue or write again', async () => {
+  const { invoke, storage, writes } = hostedSession('[]');
+  const first = escalate('');
+  await invoke(first, 'original-handoff');
+  const [ticket] = readSupportCases(storage);
+  const next = escalate(ticket.id);
+  next.arguments.queue = 'Account Support';
+  await invoke(next);
+  const replay = await invoke(first, 'original-handoff');
+  assert.equal(replay.status, 'saved');
+  assert.match(replay.message, /already recorded.*No human agent was contacted/);
+  assert.doesNotMatch(replay.message, /Account Support/);
+  assert.equal(readSupportCases(storage)[0].handoff?.queue, 'Account Support');
+  assert.equal(writes(), 2);
+});
+
 test('hosted search and citation work with corrupt ticket storage', async t => {
   const corrupted = '[invalid JSON';
   const { invoke, storage, writes } = hostedSession(corrupted);
@@ -109,3 +129,31 @@ test('hosted search and citation work with corrupt ticket storage', async t => {
   assert.equal(writes(), 0);
   assert.equal(storage.getItem(SUPPORT_STORAGE_KEY), corrupted);
 });
+
+for (const outcome of ['no_match', 'unavailable'] as const) {
+  test(`a corrected consultation with ${outcome} cannot cite the previous guide or write a ticket`, async t => {
+    const { invoke, writes } = hostedSession('[]');
+    const hit = { title: 'Recording guide', url: 'https://docs.agora.io/en/cloud-recording/overview',
+      content: 'Record the channel to cloud storage.' };
+    let corrected = false;
+    const upstream = t.mock.method(globalThis, 'fetch', async () => {
+      if (corrected && outcome === 'unavailable') throw new DOMException('Timed out', 'TimeoutError');
+      const hits = corrected ? [] : [hit];
+      return Response.json({ result: { content: [{ type: 'text', text: JSON.stringify({ hits }) }] } });
+    });
+    const cite = { name: 'cite_documentation', arguments: { reference: '1', quote: hit.content, answer: hit.content } } as const;
+    assert.equal((await invoke({ name: 'search_documentation', arguments: { mode: 'new', query: 'cloud recording' } })).status, 'evidence');
+    assert.equal((await invoke(cite)).status, 'cited');
+    corrected = true;
+    const result = await invoke({ name: 'search_documentation', arguments: { mode: 'correct', query: 'RTC live captions' } });
+    assert.equal(result.status, outcome);
+    assert.ok('evidence' in result);
+    assert.deepEqual(result.evidence, []);
+    assert.match(result.message, /no supporting source/i);
+    const stale = await invoke(cite);
+    assert.equal(stale.status, 'error');
+    assert.ok(!('sources' in stale));
+    assert.equal(upstream.mock.callCount(), 2);
+    assert.equal(writes(), 0);
+  });
+}

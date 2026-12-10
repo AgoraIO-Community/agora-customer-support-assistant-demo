@@ -28,17 +28,28 @@ export function supportSession(token: unknown): Session | undefined {
 }
 export const SUPPORT_SENDER = 'support-desk';
 export function supportDefinitions(origin: string, session: string): LlmTool[] {
-  return (Object.keys(hostedToolFields) as ToolName[]).map(name => {
-    const fields: readonly string[] = hostedToolFields[name];
+  const publicNames: Partial<Record<ToolName, string>> = {
+    prepare_ticket: 'prepare_new_ticket',
+    escalate_ticket: 'record_simulated_handoff',
+  };
+  const tools = (Object.keys(hostedToolFields) as ToolName[]).map(name => {
+    const fields = name === 'update_ticket' ? ['ticketId', 'status', 'priority', 'note'] : hostedToolFields[name];
+    return defineTool(publicNames[name] ?? name, name, fields, descriptions[name]);
+  });
+  tools.push(defineTool('confirm_reschedule', 'update_ticket', ['ticketId', 'draftId', 'confirmed'],
+    'Save a reviewed change to a follow-up time after the caller confirms it on a later turn.'));
+  return tools;
+
+  function defineTool(functionName: string, name: ToolName, fields: readonly string[], description: string): LlmTool {
     const properties = Object.fromEntries(fields.map(k => [k, { type: ['confirmed','quickstart','overview','integration'].includes(k) ? 'boolean' : 'string',
       ...(k === 'mode' ? { enum: ['new','refine','correct'] } : k === 'queue' ? { enum: queues } : k === 'status' ? { enum: ['', 'open', 'resolved'] }
         : k === 'priority' ? { enum: ['', 'low', 'normal', 'high'] } : { description: help[k] }) }]));
-    return { type: 'function', function: { name, description: descriptions[name],
+    return { type: 'function', function: { name: functionName, description,
       parameters: { type: 'object', properties, required: [...fields], additionalProperties: false } },
       server: { method: 'POST', timeout_ms: 18000, url: new URL('/api/support/dispatch', origin).href,
         headers: { Authorization: 'Bearer ' + session }, body: { name, operation: '{{tool_call_id}}',
           arguments: Object.fromEntries(fields.map(k => [k, '{{args.' + k + '}}'])) } } };
-  });
+  }
 }
 export async function sendToolRequest(uid: string, payload: object) {
   const app = process.env.NEXT_PUBLIC_AGORA_APP_ID!;

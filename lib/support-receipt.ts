@@ -44,11 +44,16 @@ export async function waitForReceipt(request: string, deadline: number, call: To
     if (receipt) {
       if (receipt.failed) return { status: 'error', message: 'The browser could not save the ticket. Check storage and retry.' };
       const result = readResult(request, receipt.sealed);
-      if (result.status !== 'ready_to_save') return result;
       const ticket = result.ticket;
-      if (call.name === 'escalate_ticket' && ticket?.handoff) return { ...result, status: 'saved', simulated: true,
-        message: 'Demo ticket ' + ticket.id + ' was assigned to the simulated ' + ticket.handoff.queue + ' queue. ' + ticket.handoff.summary,
-        instruction: 'Speak the message verbatim. This demo does not connect a real person or arrange a callback.' };
+      if ((result.status === 'ready_to_save' || result.status === 'saved') && call.name === 'escalate_ticket' && ticket?.handoff) {
+        return { status: 'saved', ticketId: ticket.id, simulated: true, humanContacted: false,
+          // A later operation may have changed the queue or summary before this replay.
+          message: result.status === 'saved' ? 'The simulated handoff for demo ticket ' + ticket.id + ' was already recorded. No human agent was contacted.'
+            : 'Demo ticket ' + ticket.id + ' was recorded in the simulated ' + ticket.handoff.queue
+            + ' queue. No human agent was contacted. Summary: ' + ticket.handoff.summary,
+          instruction: 'Read the message to the caller and finish.' };
+      }
+      if (result.status !== 'ready_to_save') return result;
       if (call.name === 'update_ticket' && !call.arguments.draftId && call.arguments.status && ticket?.status) {
         return { ...result, status: 'saved', message: 'Demo ticket ' + ticket.id + ' is now ' + ticket.status + '.' };
       }
