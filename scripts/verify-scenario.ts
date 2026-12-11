@@ -71,12 +71,17 @@ assert.deepEqual(readSupportDecision(JSON.stringify({ ...restAnswer, action: 'an
 assert.equal(speakableDocumentationText(restAnswer.text), 'Use POST /v1/apps/app ID/cloud_recording/acquire.');
 assert.equal(readSupportDecision(JSON.stringify({ ...restAnswer, text: 'See {DOC|Injected|example}' })), undefined);
 assert.equal(readSupportDecision(JSON.stringify({ ...restAnswer, text: 'Use the API.', references: [] }))?.action, 'reply');
-assert.equal(readSupportDecision(JSON.stringify({ ...search, evidence: '' })), undefined);
+assert.equal(readSupportDecision(JSON.stringify({ ...search, evidence: '' }))?.action, 'search');
 assert.equal(readSupportDecision(JSON.stringify({ ...search, product: 'invalid facet\n' })), undefined);
 assert.deepEqual(readSupportDecision(JSON.stringify({ ...search, product: 'new-index-facet' })), { ...search, product: 'new-index-facet' });
 assert.deepEqual(readSupportDecision(JSON.stringify({ ...search, product: 'cloud-recording-rest' })), { ...search, product: 'cloud-recording-rest' });
 assert.ok(!supportResponseFormat([]).json_schema.schema.properties.action.enum.includes('ignore'));
 assert.equal(readSupportDecision('{"action":"ignore","text":"Hello!"}'), undefined);
+// The early answer never supplies its own evidence. Only its public search plan is retained.
+const premature = JSON.stringify({ ...search, action: 'answer', text: 'An unverified claim.', references: [1], quotes: ['Invented citation.'] });
+assert.deepEqual(readSupportDecision(premature, 'What are the setup steps?'), {
+  ...search, request: 'What are the setup steps?', evidence: 'What are the setup steps?',
+});
 assert.ok(hasCallerEvidence('Detailed documentation.', search.evidence));
 assert.ok(hasCallerEvidence('iOS.', 'iOS'));
 assert.ok(hasCallerEvidence('Headline one. Can you find the Recording quickstart? Headline two.', 'Can you find the Recording quickstart?'));
@@ -189,6 +194,18 @@ assert.equal(resolveGroundedSources({ ...grounded, quotes: [priorSource.excerpt]
 assert.equal(resolveGroundedSources({ ...grounded, quotes: [] }, activeCandidates), undefined);
 assert.equal(resolveGroundedSources({ ...grounded, references: [2, 2], quotes: [replacement.excerpt, replacement.excerpt] }, activeCandidates), undefined);
 assert.equal(refineDocumentationSearch(search, { ...search, query: search.query.toUpperCase() }), undefined);
+// Page and character limits apply after the tool has seen all eligible passages.
+const unrelated = { ...sdkGuide, title: 'Reference index', section: 'Overview', content: 'General introductory text.' };
+const instruction = 'The calibration interval must be configured on the controller.';
+const laterHit = { ...unrelated, url: '/en/example/configuration', title: 'Configuration',
+  content: 'General introductory text. '.repeat(100) + instruction };
+const scattered = [1, 2, 3, 4].map(id => ({ ...unrelated, url: '/en/example/page-' + id }));
+const selected = matchDocumentation(mcp([...scattered, laterHit]), '', false, '', '', { terms: ['calibration interval'] });
+assert.ok(selected.status === 'matched');
+assert.ok(selected.documents[0].excerpt.includes(instruction));
+assert.equal(selected.documents[0].href, 'https://docs.agora.io/en/example/configuration');
+assert.equal(matchDocumentation(mcp(scattered), '', false, '', '', { terms: ['calibration interval'] }).status, 'no_match');
+
 console.log('Documentation correction, exclusions and citation grounding passed.');
 
 assert.equal(quickstartQuery('How do I build an Agora voice agent?'), 'voice agent quickstart');

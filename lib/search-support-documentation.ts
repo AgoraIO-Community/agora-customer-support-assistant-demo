@@ -1,12 +1,12 @@
-import { AGORA_DOCS_ENDPOINT, AGORA_DOCS_INDEX } from '@/lib/agent-tools';
+import { AGORA_DOCS_ENDPOINT, AGORA_DOCS_INDEX, getDocumentationFacets } from '@/lib/agent-tools';
 import {
   isDocumentationFacet, matchDocumentation,
   productOverviewQuery, quickstartQuery, type DocumentationResult,
 } from '@/lib/support-documentation';
 
-type SearchInput = Partial<Record<'query' | 'code' | 'product' | 'operation' | 'quickstart' | 'overview' | 'integration' | 'refined' | 'platform', unknown>>;
+type SearchInput = Partial<Record<'query' | 'request' | 'alternate' | 'productName' | 'code' | 'product' | 'operation' | 'quickstart' | 'overview' | 'platform', unknown>>;
 
-export async function searchSupportDocumentation(body: SearchInput | null, expandScope = false) {
+export async function searchSupportDocumentation(body: SearchInput | null) {
   const requestedProduct = isDocumentationFacet(body?.product) ? body.product : undefined;
   const rawQuery: string = typeof body?.query === 'string' ? body.query.trim() : '';
   const query = rawQuery || (requestedProduct && body?.overview === true ? productOverviewQuery(requestedProduct) : '');
@@ -18,30 +18,24 @@ export async function searchSupportDocumentation(body: SearchInput | null, expan
   if (!query || query.length > 180 || /https?:\/\/|[\r\n]|\b[a-f0-9]{32,}\b/i.test(query) || (code && !/^-?\d{1,8}$/.test(code)) || (operation && !/^[a-z0-9_-]{1,60}$/i.test(operation))) {
     return Response.json({ error: 'Use public documentation search terms.' }, { status: 400 });
   }
+  const alternate = typeof body?.alternate === 'string' ? body.alternate.trim() : '';
+  const productName = typeof body?.productName === 'string' ? body.productName.trim() : '';
+  if (productName.length > 100 || alternate.length > 100 || /https?:\/\/|[\r\n]|\b[a-f0-9]{32,}\b/i.test(productName + ' ' + alternate)) {
+    return Response.json({ error: 'Use a public product name.' }, { status: 400 });
+  }
   const quickstart = body?.quickstart === true && !code && !operation;
-  const terms = new Set(query.toLowerCase().match(/[a-z0-9_-]+/g) ?? []);
-  const search = operation && !terms.has(operation.toLowerCase()) ? query + ' ' + operation : query;
-  const productFilter = requestedProduct ? { facet_product: [requestedProduct] } : {};
-  // Discover the capability across products before narrowing a refinement.
-  const discoverIntegration = body?.integration === true && body?.refined !== true && !code && !operation;
-  const featureTerms = body?.integration === true && !code && !operation
-    ? search.replace(/\b(?:agora|app|application|sdk|integration|steps|guide)\b/gi, ' ').replace(/\s+/g, ' ').trim()
-    : search;
-  const queries = quickstart
-    ? [{ query: quickstartQuery(search) }]
-    : [{ query: featureTerms || search, ...(discoverIntegration ? {} : productFilter) }];
-  if (body?.integration === true && body.refined === true && requestedProduct && !code && !operation
-    && !quickstart && search.toLowerCase() !== 'quickstart') {
-    // Include service setup alongside the specific operation in the same MCP call.
-    queries.push({ query: 'quickstart', ...productFilter });
-  }
-  if (expandScope && requestedProduct) {
-    if (quickstart) queries.push({ query: 'quickstart', ...productFilter });
-    if (!queries.some(q => q.query === search && !('facet_product' in q))) queries.push({ query: search });
-  }
-  const codeTerms = code.replace(/^-/, '') + ' SDK error codes';
-  if (code && codeTerms.toLowerCase() !== search.toLowerCase()) queries.push({ query: codeTerms, ...productFilter });
-  if (requestedProduct && body?.overview === true && !code && !quickstart) queries.push({ query: '', ...productFilter });
+  const task = quickstart ? quickstartQuery(query) : query;
+  const operationTerms = operation && !task.toLowerCase().includes(operation.toLowerCase()) ? task + ' ' + operation : task;
+  const scopedTerms = productName && !operationTerms.toLowerCase().includes(productName.toLowerCase())
+    ? productName + ' ' + operationTerms : operationTerms;
+  // One invalid facet rejects the whole MCP batch, including its unfiltered query.
+  const facet = requestedProduct && (await getDocumentationFacets()).includes(requestedProduct) ? requestedProduct : undefined;
+  const queries: { query: string; facet_product?: string[] }[] = [{ query: scopedTerms }];
+  if (facet) queries.push({ query: operationTerms, facet_product: [facet] });
+  if (alternate && !operation && !code && alternate.toLowerCase() !== task.toLowerCase()) queries.push({ query: alternate });
+  if (productName && !facet && scopedTerms !== task) queries.push({ query: task });
+  if (code) queries.push({ query: code.replace(/^-/, '') + ' SDK error codes' });
+  if (facet && body?.overview === true) queries.push({ query: '', facet_product: [facet] });
   const signal = AbortSignal.timeout(6500);
   const sessionId = crypto.randomUUID();
   async function searchDocs(variations: typeof queries): Promise<DocumentationResult> {
@@ -61,12 +55,18 @@ export async function searchSupportDocumentation(body: SearchInput | null, expan
             userIntent: 'Find official Agora documentation for developer support.',
             queries: variations,
             hitsPerPage: 16,
-            attributesToRetrieve: ['title', 'url', 'section', 'content', 'product', 'platform'],
+            attributesToRetrieve: ['title', 'url', 'section', 'content', 'product', 'platform', 'breadcrumbs'],
           },
         },
       }),
     });
-    return response.ok ? matchDocumentation(await response.text(), code, quickstart, isDocumentationFacet(body?.platform) ? body.platform : undefined) : { status: 'unavailable' };
+    if (!response.ok) return { status: 'unavailable' };
+    // The natural question is used only to select excerpts from the returned hits.
+    return matchDocumentation(await response.text(), code, quickstart,
+      isDocumentationFacet(body?.platform) ? body.platform : undefined, productName, {
+        terms: code ? [] : [query, alternate, operation],
+        question: typeof body?.request === 'string' ? body.request.slice(0, 300) : '',
+      });
   }
   let result: DocumentationResult;
   try {

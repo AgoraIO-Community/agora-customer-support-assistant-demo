@@ -7,7 +7,7 @@ export const SAMPLE_IDENTITY: Identity = { name: seedCustomers[0].name, email: s
 export function createSupportClient(options: {
   storage: Storage; channel: string; uid: string; identity: () => Identity;
   display: (entry: Activity) => void; acknowledge: (entry: Activity) => Promise<void>;
-  active: () => boolean; callerTurn?: () => string; request?: typeof fetch;
+  active: () => boolean; callerTurn?: () => string; callerText?: () => string; request?: typeof fetch;
 }) {
   let draft: Draft | undefined;
   let customerId: string | undefined;
@@ -35,7 +35,7 @@ export function createSupportClient(options: {
       // Hosted documentation calls can execute without the browser's ticket snapshot.
     }
     const callerTurn = options.callerTurn?.();
-    const context = { tickets, identity, customerId, draft, callerTurn, reviewedTurn, documentation };
+    const context = { tickets, identity, customerId, draft, callerTurn, callerText: options.callerText?.(), reviewedTurn, documentation };
     const response = await (options.request ?? fetch)('/api/support/execute', {
       method: 'POST', signal: AbortSignal.timeout(Math.max(1, expiresAt - Date.now())), headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ operation, request, channel: options.channel, uid: options.uid, call, context }),

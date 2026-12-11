@@ -41,14 +41,18 @@ export const descriptions: Record<ToolName, string> = {
   escalate_ticket: 'Record a simulated handoff in this browser when a person is requested or an offered escalation is accepted. No human is contacted. Empty ticketId opens a demo ticket.',
 };
 export const help: Record<string, string> = {
-  query: 'Short public documentation search terms for the requested task.',
+  alternate: 'A concise alternative English documentation term for the initial request. Empty if none.',
+  productName: 'Public product and edition from the caller. Empty if unknown.',
+  changedDetail: 'Quote only the new task or material fact in the current caller turn. Empty for repeats and follow-ups.',
+  lead: 'Exact title from linkedGuides in returned evidence. Empty unless following that reference.',
+  query: 'English search terms including the confirmed product, feature and the current question, including on follow-ups.',
   product: 'Exact product facet or empty for cross-product search.', platform: 'Client operating system or web, if specified. Never put a product name in this field.',
   quickstart: 'True for general getting-started instructions. False for a specific SDK requirement or operation.',
   overview: 'True only when requesting a product overview page.',
   integration: 'True only when adding a feature to an existing application.',
   code: 'Exact signed error code or empty.', reference: 'Source number from the most recent search, as a string.',
   quote: 'An exact supporting phrase from the excerpt or its quoteOptions.',
-  answer: 'Short spoken answer supported by the quoted evidence.',
+  answer: 'One or two short spoken sentences supported by the quote.',
   ticketId: 'CS- followed by six digits. For escalation only, empty if there is no current ticket.',
   draftId: 'ID from the latest reviewed draft. Empty for a direct note, priority or status update.',
   followUp: 'Empty for an ordinary ticket. For an explicitly requested follow-up use next or an offered ISO start timestamp.',
@@ -80,7 +84,7 @@ export function readLocalCall(command: { action?: unknown; arguments?: unknown }
 }
 export const hostedToolFields = {
   ...toolFields,
-  search_documentation: ['query', 'product', 'platform', 'code', 'quickstart', 'overview', 'integration', 'mode'],
+  search_documentation: ['query', 'alternate', 'productName', 'product', 'platform', 'code', 'quickstart', 'overview', 'integration', 'mode', 'changedDetail', 'lead'],
   cite_documentation: ['reference', 'quote', 'answer'],
 } as const;
 export type ToolName = keyof typeof hostedToolFields;
@@ -98,6 +102,10 @@ export type DocumentState = {
   cited: string[];
   overview: boolean;
   searches: number;
+  callerTurn?: string;
+  callerText?: string;
+  request?: import('./documentation-issue').LookupRequest;
+  outcome?: import('./support-documentation').DocumentationResult['status'];
 };
 export interface ToolContext {
   callerTurn?: string;

@@ -1,5 +1,6 @@
+import { selectDocumentationPassages, type PassageQuery } from './documentation-passages';
 import { localArgumentSchema, toolFields } from './support-tools';
-export type SupportDocument = { product?: string; title: string; href: string; section: string; excerpt: string };
+export type SupportDocument = { product?: string; title: string; href: string; section: string; excerpt: string; breadcrumbs?: string[]; leads?: { title: string; href: string }[] };
 export type DocumentationResult =
   | { status: 'matched'; documents: SupportDocument[] }
   | { status: 'no_match' | 'unavailable' };
@@ -45,6 +46,10 @@ export const supportResponseFormat = (products: readonly string[], localTools = 
           type: ['string', 'null'],
           description: 'Two to five index terms: capability and platform, without conversational filler. In a service facet use a short operation or quickstart. Use the existing product only if it owns that capability. Null for other decisions. Use with correct when the caller rejects the last supplied sources.',
         },
+        alternate: { type: ['string', 'null'], description: 'One short alternative official English term for the same task, for the initial index request. Omit product names and conversational filler.' },
+        productName: { type: ['string', 'null'], description: 'Public product name and edition in the caller’s language or official English name. Do not use an index facet as the name.' },
+        changedDetail: { type: ['string', 'null'], description: 'Only for a different task or material new detail: exact words from the current caller identifying that change. Null for a repeat, paraphrase or follow-up.' },
+        lead: { type: ['string', 'null'], description: 'Exact linked guide title supplied in the current search evidence, only when a necessary fact is missing.' },
         request: { type: ['string', 'null'], description: 'The caller’s complete documentation request, resolved from conversation context. Only for search or correct.' },
         evidence: { type: ['string', 'null'], description: 'Quote the words in the latest caller utterance that express the request, follow-up, or answer to your question. Only for search or correct.' },
         platform: { type: ['string', 'null'], description: 'Caller platform, e.g. web, ios, android, or react-native, in lowercase. Preserve it from earlier turns; null when unspecified.' },
@@ -54,7 +59,7 @@ export const supportResponseFormat = (products: readonly string[], localTools = 
         quickstart: { type: ['boolean', 'null'], description: 'True for general first-time setup or building an app from scratch. Use the product, platform and quickstart as query. False for a specific vendor, feature or REST operation.' },
         newIssue: { type: ['boolean', 'null'], description: 'True for a different support problem, false for the same problem, and null outside a search.' },
         code: { type: ['string', 'null'], description: 'Exact numeric error code for an error lookup, otherwise null.' },
-        text: { type: ['string', 'null'], description: 'Spoken reply (1 to 1000 characters), null for search or correct. For follow_up the browser supplies the confirmation. Avoid links, URLs, code fences and braces except documented REST path parameters in a sourced answer. Put citations only in references.' },
+        text: { type: ['string', 'null'], description: 'Spoken reply, usually one or two short sentences, null for search or correct. For follow_up the browser supplies the confirmation. Avoid links, URLs, code fences and braces except documented REST path parameters in a sourced answer. Put citations only in references.' },
         references: { type: 'array', items: { type: 'integer' }, description: 'Document numbers for answer. For correct, specify numbers the caller rejected if known, or leave empty to reject the last cited set. Empty for other actions.' },
         quotes: {
           type: 'array',
@@ -63,14 +68,27 @@ export const supportResponseFormat = (products: readonly string[], localTools = 
         },
         caseDetails: { type: ['string', 'null'], description: 'Case details marker after a failed lookup or for follow_up, otherwise null.' },
       },
-      required: ['action', ...(localTools ? ['arguments'] : []), 'query', 'request', 'evidence', 'platform', 'integration', 'product', 'overview', 'quickstart', 'newIssue', 'code', 'text', 'references', 'quotes', 'caseDetails'],
+      required: ['action', ...(localTools ? ['arguments'] : []), 'query', 'alternate', 'productName', 'changedDetail', 'lead', 'request', 'evidence', 'platform', 'integration', 'product', 'overview', 'quickstart', 'newIssue', 'code', 'text', 'references', 'quotes', 'caseDetails'],
     },
   },
 });
 
 export const DOC_RESULT_PREFIX = 'Application documentation result: ';
 
-export function matchDocumentation(raw: string, code = '', quickstart = false, platform = ''): DocumentationResult {
+function linkedGuides(content: string, page: URL) {
+  const guides = new Map<string, { title: string; href: string }>();
+  for (const [, label, target] of content.matchAll(/\[([^\]\n]{3,100})\]\(([^\s)]+)\)/g)) {
+    try {
+      const url = new URL(target, page);
+      url.hash = '';
+      if (url.origin !== page.origin || !url.pathname.startsWith('/en/') || url.pathname === page.pathname) continue;
+      guides.set(url.href, { title: label.trim(), href: url.href });
+    } catch { /* Ignore malformed references in the index. */ }
+  }
+  return [...guides.values()].slice(0, 5);
+}
+
+export function matchDocumentation(raw: string, code = '', quickstart = false, platform = '', productName = '', context: PassageQuery = {}): DocumentationResult {
   try {
     const event = raw.split('\n').find(line => line.startsWith('data: '));
     const envelope = JSON.parse(event?.slice(6) ?? raw);
@@ -78,7 +96,7 @@ export function matchDocumentation(raw: string, code = '', quickstart = false, p
     const content = envelope.result?.content?.find((item: { type?: string }) => item.type === 'text');
     const reply = JSON.parse(content?.text ?? '{}');
     if (!Array.isArray(reply.hits)) return { status: 'unavailable' };
-    const documents = new Map<string, SupportDocument>();
+    const candidates: SupportDocument[] = [];
     const numericCode = /^-?\d{1,8}$/.test(code) ? code.replace(/^-/, '') : '';
     const exactCode = numericCode ? new RegExp('^\\s*(?:\\|\\s*)?`?-?' + numericCode + '`?(?:\\s*\\|\\s*|[ \\t]*[–:][ \\t]*|[ \\t]+)(?=[A-Za-z])') : undefined;
     for (const hit of reply.hits) {
@@ -103,27 +121,21 @@ export function matchDocumentation(raw: string, code = '', quickstart = false, p
           .replace(/[|`*]+/g, '').trim()
         : '';
       if (exactCode && !/^[A-Za-z]/.test(definition)) continue;
-      const excerpt = (definition ? 'Error reference entry ' + line.trim() + (exactCode?.test(line) ? '' : ': ' + definition) : hit.content).slice(0, 790)
+      const excerpt = (definition ? 'Error reference entry ' + line.trim() + (exactCode?.test(line) ? '' : ': ' + definition) : hit.content)
         .replace(/https?:\/\/[^\s<>{}]+/gi, '').trim();
       if (!excerpt) continue;
       const section = typeof hit.section === 'string' ? hit.section.slice(0, 140) : '';
-      const existing = documents.get(url.href);
-      if (existing) {
-        // The index splits headings and body paragraphs into separate hits.
-        if (existing.excerpt === existing.section || existing.excerpt === existing.title) {
-          if (excerpt !== section && excerpt !== hit.title) {
-            existing.section = section;
-            existing.excerpt = excerpt;
-          }
-        } else if (excerpt !== section && excerpt !== hit.title && !existing.excerpt.includes(excerpt)) {
-          const passage = section && section !== existing.section ? section + '\n' + excerpt : excerpt;
-          existing.excerpt = (existing.excerpt + '\n\n' + passage).slice(0, 1600);
-        }
-      } else if (documents.size < 3) {
-        documents.set(url.href, { title: hit.title.slice(0, 100), href: url.href, section, excerpt, ...(isDocumentationFacet(hit.product) ? { product: hit.product } : {}) });
-      }
+      const document: SupportDocument = { title: hit.title.slice(0, 100), href: url.href, section, excerpt };
+      if (isDocumentationFacet(hit.product)) document.product = hit.product;
+      if (Array.isArray(hit.breadcrumbs)) document.breadcrumbs = hit.breadcrumbs.filter((item: unknown) => typeof item === 'string').slice(0, 8);
+      const leads = linkedGuides(hit.content, url);
+      if (leads.length) document.leads = leads;
+      candidates.push(document);
     }
-    return documents.size ? { status: 'matched', documents: [...documents.values()] } : { status: 'no_match' };
+    const documents = selectDocumentationPassages(candidates, {
+      ...(exactCode ? {} : context), product: productName, platform,
+    });
+    return documents.length ? { status: 'matched', documents } : { status: 'no_match' };
   } catch {
     return { status: 'unavailable' };
   }
@@ -131,7 +143,7 @@ export function matchDocumentation(raw: string, code = '', quickstart = false, p
 
 export type DocumentationSearch = ({ action: 'search' } | { action: 'correct' }) & {
   query: string; request: string; evidence: string;
-  platform?: string; integration?: boolean; product?: string; overview?: boolean; quickstart?: boolean; code?: string; newIssue?: boolean; rejectedReferences?: number[];
+  productName?: string; alternate?: string; changedDetail?: string; lead?: string; platform?: string; integration?: boolean; product?: string; overview?: boolean; quickstart?: boolean; code?: string; newIssue?: boolean; rejectedReferences?: number[];
 };
 
 export function hasCallerEvidence(text: string, evidence: string): boolean {
@@ -150,16 +162,22 @@ export type SupportDecision =
   | { action: 'reply'; text: string }
   | { action: 'answer'; text: string; references: number[]; quotes: string[] };
 
-export function readSupportDecision(text: string): SupportDecision | undefined {
+export function readSupportDecision(text: string, lookupForCaller?: string): SupportDecision | undefined {
   try {
     const value = JSON.parse(text);
+    // An early answer may carry usable public search terms but cite references that
+    // have never been returned. Reuse only the lookup fields, discarding its claim.
+    if (lookupForCaller && value?.action === 'answer' && typeof value.query === 'string' && value.query.trim()) {
+      value.action = 'search';
+      value.request = lookupForCaller.slice(0, 300);
+      value.evidence = lookupForCaller;
+    }
     if (value?.action === 'offer_handoff') return { action: 'ask', text: 'Would you like me to hand this issue to a simulated human support queue?' };
     const product = isDocumentationFacet(value?.product) ? value.product : undefined;
     const query = typeof value?.query === 'string' ? value.query.trim() : '';
     const search = query || (value?.overview === true && product ? productOverviewQuery(product) : '');
     if ((value?.action === 'search' || value?.action === 'correct') && search && search.length <= 180 && !/[{}\r\n]/.test(search)
       && typeof value.request === 'string' && value.request.trim() && value.request.length <= 300
-      && typeof value.evidence === 'string' && value.evidence.trim() && value.evidence.length <= 300
       && (value.product == null || isDocumentationFacet(value.product))
       && (value.code == null || (typeof value.code === 'string' && /^-?\d{1,8}$/.test(value.code)))) {
       return {
@@ -168,7 +186,11 @@ export function readSupportDecision(text: string): SupportDecision | undefined {
         ...(value.action === 'correct' && Array.isArray(value.references) && value.references.every(Number.isSafeInteger)
           ? { rejectedReferences: value.references as number[] } : {}),
         request: value.request.trim(),
-        evidence: value.evidence.trim(),
+        evidence: typeof value.evidence === 'string' ? value.evidence.trim() : '',
+        ...(typeof value.alternate === 'string' ? { alternate: value.alternate } : {}),
+        ...(typeof value.productName === 'string' ? { productName: value.productName } : {}),
+        ...(typeof value.changedDetail === 'string' ? { changedDetail: value.changedDetail } : {}),
+        ...(typeof value.lead === 'string' ? { lead: value.lead } : {}),
         ...(isDocumentationFacet(value.platform) ? { platform: value.platform } : {}),
         ...(typeof value.integration === 'boolean' ? { integration: value.integration } : {}),
         ...(product ? { product } : {}),
@@ -284,7 +306,7 @@ export function documentationSourceContext(reference: number, source: SupportDoc
     .slice(0, 8);
   return {
     reference, product: source.product, title: source.title, path: new URL(source.href).pathname,
-    section: source.section, excerpt: source.excerpt, quoteOptions,
+    section: source.section, breadcrumbs: source.breadcrumbs, excerpt: source.excerpt, quoteOptions, linkedGuides: source.leads?.map(lead => lead.title),
   };
 }
 

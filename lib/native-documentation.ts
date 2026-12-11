@@ -1,8 +1,9 @@
+import { lookupDocumentationIssue, type LookupRequest } from './documentation-issue';
 import { searchSupportDocumentation } from './search-support-documentation';
-import { documentationCandidates, documentationKey, documentationSourceContext, resolveGroundedSources, type DocumentationResult } from './support-documentation';
+import { documentationKey, documentationSourceContext, resolveGroundedSources, type DocumentationResult } from './support-documentation';
 import { toolError, type ToolCall, type DocumentState, type ToolResult } from './support-tools';
 
-export async function runDocumentationTool(call: ToolCall, previous?: DocumentState): Promise<ToolResult> {
+export async function runDocumentationTool(call: ToolCall, previous?: DocumentState, callerTurn = '', callerText = ''): Promise<ToolResult> {
   const args = call.arguments;
   if (call.name === 'cite_documentation') {
     const reference = Number(args.reference);
@@ -22,19 +23,24 @@ export async function runDocumentationTool(call: ToolCall, previous?: DocumentSt
     return { status: 'cited', message: answer, sources, documentation: { ...previous, cited: sources.map(s => documentationKey(s.href)) } };
   }
   const mode = args.mode;
-  if (!['new', 'refine', 'correct'].includes(String(mode))) return toolError('Select new, refine or correct.');
-  if (mode === 'refine' && previous && previous.searches >= 2) return toolError('Refinement exhausted. Explain what the available sources establish.');
-  const excluded = new Set(mode === 'new' ? [] : previous?.excluded);
-  if (mode === 'correct') for (const href of previous?.cited ?? []) excluded.add(href);
-  const search = { ...args, product: args.product || null, platform: args.platform === args.product ? undefined : args.platform, refined: mode === 'refine' };
-  const response = await searchSupportDocumentation(search, true);
-  if (!response.ok) return toolError('Supply valid public documentation search terms and a valid product facet.');
-  const result = await response.json() as DocumentationResult;
-  const documents = documentationCandidates(result, excluded);
-  const documentation: DocumentState = { documents, overview: args.overview === true, excluded: [...excluded],
-    searches: mode === 'refine' ? (previous?.searches ?? 0) + 1 : 1, cited: [] };
-  return { status: documents.length ? 'evidence' : result.status === 'unavailable' ? 'unavailable' : 'no_match',
-    message: documents.length ? 'Select the source that answers the request and call cite_documentation with its exact quote. Refine once if an essential step is missing.'
-      : 'No supporting source. Refine the search or explain what remains unverified.',
+  if (!['new', 'continue', 'refine', 'correct'].includes(String(mode)) || typeof args.query !== 'string') return toolError('Supply public search terms and a search mode.');
+  const input: LookupRequest = {
+    query: args.query, mode: mode as LookupRequest['mode'],
+    productName: String(args.productName || ''), alternate: String(args.alternate || ''),
+    product: String(args.product || ''), platform: String(args.platform || ''),
+    changedDetail: String(args.changedDetail || ''), lead: String(args.lead || ''),
+    code: String(args.code || ''), overview: args.overview === true, quickstart: args.quickstart === true,
+  };
+  const documentation = await lookupDocumentationIssue(input, previous, callerTurn, callerText, async search => {
+    const response = await searchSupportDocumentation({ ...search, request: callerText, product: search.product || null, platform: search.platform === search.product ? undefined : search.platform });
+    return response.ok ? await response.json() as DocumentationResult : { status: 'unavailable' };
+  });
+  const { documents } = documentation;
+  const canFollow = documentation.searches === 1 && documents.some(doc => doc.leads?.length);
+  return { status: documents.length ? 'evidence' : documentation.outcome === 'unavailable' ? 'unavailable' : 'no_match',
+    message: documents.length
+      ? 'Cite only excerpts supporting the requested product, edition and task. Explain conflicting or missing evidence.' +
+        (canFollow ? ' Follow one named linked guide only if necessary.' : ' Stop searching.')
+      : 'No supporting source. Stop searching and tell the caller what could not be verified.',
     documentation, evidence: documents.map((doc, index) => documentationSourceContext(index + 1, doc)) };
 }

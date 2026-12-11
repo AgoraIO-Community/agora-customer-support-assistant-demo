@@ -42,7 +42,7 @@ export function supportDefinitions(origin: string, session: string): LlmTool[] {
 
   function defineTool(functionName: string, name: ToolName, fields: readonly string[], description: string): LlmTool {
     const properties = Object.fromEntries(fields.map(k => [k, { type: ['confirmed','quickstart','overview','integration'].includes(k) ? 'boolean' : 'string',
-      ...(k === 'mode' ? { enum: ['new','refine','correct'] } : k === 'queue' ? { enum: queues } : k === 'status' ? { enum: ['', 'open', 'resolved'] }
+      ...(k === 'mode' ? { enum: ['new','continue','refine','correct'] } : k === 'queue' ? { enum: queues } : k === 'status' ? { enum: ['', 'open', 'resolved'] }
         : k === 'priority' ? { enum: ['', 'low', 'normal', 'high'] } : { description: help[k] }) }]));
     return { type: 'function', function: { name: functionName, description,
       parameters: { type: 'object', properties, required: [...fields], additionalProperties: false } },

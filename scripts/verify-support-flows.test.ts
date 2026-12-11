@@ -9,7 +9,7 @@ import { seedCustomers, seedHistory, type ToolCall } from '../lib/support-tools'
 
 process.env.NEXT_AGORA_APP_CERTIFICATE = 'a'.repeat(32);
 
-function hostedSession(initialRecords: string) {
+function hostedSession(initialRecords: string, callerTurn?: () => string, callerText?: () => string) {
   const values = new Map([[SUPPORT_STORAGE_KEY, initialRecords]]);
   let writes = 0;
   const storage: Storage = {
@@ -23,7 +23,7 @@ function hostedSession(initialRecords: string) {
   const session = { channel: 'support-regression', uid: '1001', exp: Date.now() + 60000 };
   let acknowledgment: { sealed: string; failed: boolean } | undefined;
   const receive = createSupportClient({
-    storage, ...session, identity: () => SAMPLE_IDENTITY, active: () => true,
+    storage, ...session, callerTurn, callerText, identity: () => SAMPLE_IDENTITY, active: () => true,
     display() {}, acknowledge: async () => {},
     async request(path, init) {
       if (path === '/api/support/execute') return execute(new Request('http://localhost' + path, init));
@@ -132,7 +132,8 @@ test('hosted search and citation work with corrupt ticket storage', async t => {
 
 for (const outcome of ['no_match', 'unavailable'] as const) {
   test(`a corrected consultation with ${outcome} cannot cite the previous guide or write a ticket`, async t => {
-    const { invoke, writes } = hostedSession('[]');
+    let caller = 'cloud recording';
+    const { invoke, writes } = hostedSession('[]', () => caller, () => caller);
     const hit = { title: 'Recording guide', url: 'https://docs.agora.io/en/cloud-recording/overview',
       content: 'Record the channel to cloud storage.' };
     let corrected = false;
@@ -145,7 +146,8 @@ for (const outcome of ['no_match', 'unavailable'] as const) {
     assert.equal((await invoke({ name: 'search_documentation', arguments: { mode: 'new', query: 'cloud recording' } })).status, 'evidence');
     assert.equal((await invoke(cite)).status, 'cited');
     corrected = true;
-    const result = await invoke({ name: 'search_documentation', arguments: { mode: 'correct', query: 'RTC live captions' } });
+    caller = 'RTC live captions';
+    const result = await invoke({ name: 'search_documentation', arguments: { mode: 'correct', query: caller, changedDetail: caller } });
     assert.equal(result.status, outcome);
     assert.ok('evidence' in result);
     assert.deepEqual(result.evidence, []);
@@ -157,3 +159,55 @@ for (const outcome of ['no_match', 'unavailable'] as const) {
     assert.equal(writes(), 0);
   });
 }
+
+test('an empty lookup is reused across turns until the caller supplies changed information', async t => {
+  let turn = 'first';
+  let words = 'Find the setup guide';
+  const { invoke } = hostedSession('[]', () => turn, () => words);
+  const upstream = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    result: { content: [{ type: 'text', text: JSON.stringify({ hits: [] }) }] },
+  }));
+  const search = (query: string, changedDetail = '') =>
+    invoke({ name: 'search_documentation', arguments: { mode: 'new', query, changedDetail } });
+  assert.equal((await search('setup')).status, 'no_match');
+  assert.match((await search('different wording')).message, /stop searching/i);
+  turn = 'second';
+  words = 'Can you check the same thing again?';
+  assert.equal((await search('setup again', 'not in caller speech')).status, 'no_match');
+  assert.equal(upstream.mock.callCount(), 1);
+  turn = 'third';
+  words = 'I actually use another platform';
+  await search('other platform setup', 'another platform');
+  assert.equal(upstream.mock.callCount(), 2);
+});
+
+test('both scopes are searched together while only a returned guide can spend the second lookup', async t => {
+  const { invoke } = hostedSession('[]', () => 'turn', () => 'Where is the setup?');
+  let lookups = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: RequestInfo | URL, init?: RequestInit) => {
+    const { params } = JSON.parse(String(init?.body));
+    if (params.name === 'algolia_search_for_facet_values') {
+      return Response.json({ result: { content: [{ type: 'text', text: JSON.stringify({ facetHits: [{ value: 'sample' }] }) }] } });
+    }
+    lookups++;
+    const { queries } = params.arguments;
+    const following = queries.some((q: { query: string }) => q.query.includes('Specific steps'));
+    if (!following) assert.deepEqual(queries, [{ query: 'Sample edition setup' }, { query: 'setup', facet_product: ['sample'] }]);
+    const hit = following
+      ? { title: 'Specific steps', url: '/en/sample/steps', content: 'Choose the configuration.' }
+      : { title: 'Setup', url: '/en/sample/setup', content: 'See [Specific steps](steps) for the configuration.' };
+    return Response.json({ result: { content: [{ type: 'text', text: JSON.stringify({ hits: [hit] }) }] } });
+  });
+  const search = (mode: string, lead = '') => invoke({ name: 'search_documentation', arguments: {
+    query: 'setup', productName: 'Sample edition', product: 'sample', mode, lead,
+  } });
+  await search('new');
+  await search('continue');
+  await search('refine', 'A guessed title');
+  assert.equal(lookups, 1);
+  const result = await search('refine', 'Specific steps');
+  assert.equal(result.status, 'evidence');
+  assert.ok('evidence' in result && Array.isArray(result.evidence) && result.evidence.some(doc => doc.title === 'Specific steps'));
+  await search('refine', 'Specific steps');
+  assert.equal(lookups, 2);
+});
