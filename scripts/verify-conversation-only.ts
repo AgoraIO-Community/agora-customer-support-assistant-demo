@@ -60,7 +60,8 @@ async function main() {
           return found;
         };
         for (const [publicName, operation, fields] of [
-          ['prepare_new_ticket', 'prepare_ticket', ['summary', 'note', 'priority', 'followUp']],
+          ['prepare_new_ticket', 'prepare_ticket', ['summary', 'note', 'priority', 'followUpMode', 'followUp']],
+          ['prepare_reschedule', 'prepare_reschedule', ['ticketId', 'followUpMode', 'followUp']],
           ['update_ticket', 'update_ticket', ['ticketId', 'status', 'priority', 'note']],
           ['confirm_reschedule', 'update_ticket', ['ticketId', 'draftId', 'confirmed']],
           ['record_simulated_handoff', 'escalate_ticket', ['ticketId', 'summary', 'reason', 'queue']],
@@ -69,6 +70,12 @@ async function main() {
           assert.equal(definition.server.body?.name, operation);
           assert.deepEqual(definition.function.parameters?.required, fields);
           assert.deepEqual(definition.server.body?.arguments, Object.fromEntries(fields.map(f => [f, '{{args.' + f + '}}'])));
+        }
+        for (const [name, modes] of [
+          ['prepare_new_ticket', ['none', 'next_available', 'selected']],
+          ['prepare_reschedule', ['next_available', 'selected']],
+        ] as const) {
+          assert.partialDeepStrictEqual(tool(name).function.parameters?.properties?.followUpMode, { enum: modes });
         }
         const search = tool('search_documentation');
         assert.deepEqual(search.function.parameters?.required, ['search']);

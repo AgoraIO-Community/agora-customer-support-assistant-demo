@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { LlmTool } from 'agora-agents';
 import { RtmTokenBuilder } from 'agora-token';
-import { descriptions, help, queues, hostedToolFields, type ToolName } from './support-tools';
+import { descriptions, followUpModes, help, queues, hostedToolFields, type ToolName } from './support-tools';
 
 type Session = { local?: boolean; channel: string; uid: string; exp: number };
 const secret = () => {
@@ -42,7 +42,8 @@ export function supportDefinitions(origin: string, session: string): LlmTool[] {
 
   function defineTool(functionName: string, name: ToolName, fields: readonly string[], description: string): LlmTool {
     const properties = Object.fromEntries(fields.map(k => [k, { type: ['confirmed','quickstart','overview','integration'].includes(k) ? 'boolean' : 'string',
-      ...(k === 'mode' ? { enum: ['new','continue','refine','correct'] } : k === 'queue' ? { enum: queues } : k === 'status' ? { enum: ['', 'open', 'resolved'] }
+      ...(k === 'followUpMode' ? { enum: name === 'prepare_reschedule' ? followUpModes.slice(1) : followUpModes, description: help[k] }
+        : k === 'mode' ? { enum: ['new','continue','refine','correct'] } : k === 'queue' ? { enum: queues } : k === 'status' ? { enum: ['', 'open', 'resolved'] }
         : k === 'priority' ? { enum: ['', 'low', 'normal', 'high'] } : { description: help[k] }) }]));
     const search = name === 'search_documentation';
     // A missing placeholder prevents the hosted executor from sending the POST.

@@ -150,7 +150,7 @@ export function createReceipt(value: unknown, now: Date): SupportCase | null {
   if (!validDetails(draft) || !availableWindows(now).includes(draft.startsAt)) return null;
   if (draft.previous !== undefined && (
     !isSupportCase(draft.previous) || draft.previous.id !== draft.id
-    || draft.previous.issue !== draft.issue || draft.previous.startsAt === draft.startsAt
+    || draft.previous.issue !== draft.issue || (hasScheduledFollowUp(draft.previous) && draft.previous.startsAt === draft.startsAt)
     || draft.previous.updatedAt > now.toISOString()
   )) return null;
   return {

@@ -44,6 +44,15 @@ export async function waitForReceipt(request: string, deadline: number, call: To
     if (receipt) {
       if (receipt.failed) return { status: 'error', message: 'The browser could not save the ticket. Check storage and retry.' };
       const result = readResult(request, receipt.sealed);
+      if (result.status === 'choose_window' && result.pendingWindow) {
+        const { previousVersion, id, issue, priority, note, offeredWindows } = result.pendingWindow;
+        const tool = previousVersion ? 'prepare_reschedule' : 'prepare_new_ticket';
+        return { status: 'choose_window', offeredWindows: offeredWindows.map(({ id, label }) => ({ id, label })),
+          message: 'No window selected yet. Offer two dated options from offeredWindows and wait for the caller to choose.',
+          onSelection: { tool, arguments: { ...(previousVersion ? { ticketId: id } : { summary: issue, priority, note }),
+            followUpMode: 'selected', followUp: 'Copy the chosen id from offeredWindows.' } },
+          instruction: 'Once the caller chooses, call onSelection.tool with the selected window. Only a review result permits asking to save.' };
+      }
       const ticket = result.ticket;
       if ((result.status === 'ready_to_save' || result.status === 'saved') && call.name === 'escalate_ticket' && ticket?.handoff) {
         return { status: 'saved', ticketId: ticket.id, simulated: true, humanContacted: false,

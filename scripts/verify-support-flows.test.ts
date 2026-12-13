@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { POST as execute } from '../app/api/support/execute/route';
 import { createSupportClient, SAMPLE_IDENTITY, type Activity } from '../lib/support-client';
-import { readSupportCases, SUPPORT_STORAGE_KEY } from '../lib/support-cases';
+import { availableWindows, readSupportCases, SUPPORT_STORAGE_KEY } from '../lib/support-cases';
 import { signSupport } from '../lib/support-dispatch';
 import { waitForReceipt } from '../lib/support-receipt';
-import { seedCustomers, seedHistory, type ToolCall } from '../lib/support-tools';
+import { executeSupportTool, seedCustomers, seedHistory, type ToolCall, type ToolResult } from '../lib/support-tools';
 
 process.env.NEXT_AGORA_APP_CERTIFICATE = 'a'.repeat(32);
 
@@ -33,7 +33,10 @@ function hostedSession(initialRecords: string, callerTurn?: () => string, caller
       return Response.json({ acknowledged: true });
     },
   });
-  async function invoke(call: ToolCall, operation: string = crypto.randomUUID()) {
+  async function invoke(call: ToolCall, operation: string = crypto.randomUUID()): Promise<Omit<ToolResult, 'status'> & {
+    status: string; offeredWindows?: { id: string; label: string }[];
+    onSelection?: { tool: string; arguments: Record<string, unknown> };
+  }> {
     const deadline = Date.now() + 10000;
     const request = signSupport({ ...session, operation, call, deadline });
     acknowledgment = undefined;
@@ -250,4 +253,114 @@ test('hosted search accepts a query alone and cites the requested SDK call from 
   const unsupported = await invoke({ name: 'cite_documentation', arguments: { ...args, quote: 'An unrelated and unsupported phrase.' } });
   assert.equal(unsupported.status, 'error');
   assert.equal('snippet' in unsupported, false);
+});
+
+test('an unavailable selection keeps new-ticket intake until a reviewed window is confirmed', async () => {
+  let turn = 'request';
+  const { invoke, storage, writes } = hostedSession('[]', () => turn);
+  const summary = 'The project credentials are missing.';
+  const prepare = (followUpMode: string, followUp = '', issue = '') =>
+    invoke({ name: 'prepare_ticket', arguments: { summary: issue, followUpMode, followUp } });
+  const choice = await prepare('selected', 'not an offered slot', summary);
+  assert.equal(choice.status, 'choose_window');
+  assert.equal(choice.onSelection?.tool, 'prepare_new_ticket');
+  assert.equal(choice.onSelection.arguments.summary, summary);
+  assert.equal(choice.draft, undefined);
+  const { offeredWindows } = choice;
+  assert.ok(offeredWindows);
+  const chosen = offeredWindows[1].id;
+  assert.equal((await prepare('selected', chosen)).status, 'choose_window');
+  turn = 'clarify';
+  const wrongTool = await invoke({ name: 'prepare_reschedule', arguments: {
+    ticketId: seedCustomers[0].historyId, followUpMode: 'next_available', followUp: '',
+  } });
+  assert.equal(wrongTool.status, 'error');
+  assert.match(wrongTool.message, /unsaved/i);
+  const confirm = (draftId: string) => invoke({ name: 'create_ticket', arguments: { draftId, confirmed: true } }, 'confirmation');
+  assert.equal((await confirm('')).status, 'error');
+  assert.equal((await invoke({ name: 'review_ticket', arguments: {} })).onSelection?.tool, 'prepare_new_ticket');
+  const review = await prepare('selected', chosen);
+  assert.ok('draft' in review && review.draft);
+  const id = review.draft.id;
+  assert.equal(review.draft.issue, summary);
+  assert.equal('window-' + review.draft.startsAt.slice(0, 10), chosen);
+  assert.equal((await confirm(id)).status, 'awaiting_confirmation');
+  assert.equal(writes(), 0);
+  turn = 'change selection';
+  const changed = (await prepare('selected', offeredWindows[2].id)).draft?.startsAt;
+  assert.ok(changed);
+  assert.equal('window-' + changed.slice(0, 10), offeredWindows[2].id);
+  turn = 'confirm';
+  assert.equal((await confirm(id)).status, 'saved');
+  assert.equal((await confirm(id)).status, 'saved');
+  assert.equal(writes(), 1);
+  assert.equal(readSupportCases(storage)[0].startsAt, changed);
+  const found = await invoke({ name: 'get_ticket', arguments: { ticketId: id } });
+  assert.equal(found.ticket?.startsAt, changed);
+});
+
+test('expired windows reopen intake and require review of a fresh selection', () => {
+  const before = new Date('2026-12-14T18:59:00Z');
+  const [first, second] = availableWindows(before);
+  const context = { identity: SAMPLE_IDENTITY, customerId: seedCustomers[0].id, tickets: [] };
+  const prepare: ToolCall = { name: 'prepare_ticket', arguments: { summary: 'Silent microphone', followUpMode: 'next_available' } };
+  const { draft } = executeSupportTool(prepare, context, 'start', before);
+  assert.ok(draft);
+  assert.equal(draft.startsAt, first);
+  const confirm: ToolCall = { name: 'create_ticket', arguments: { draftId: draft.id, confirmed: true } };
+  const expired = new Date(first);
+  const choice = executeSupportTool(confirm, { ...context, draft }, 'save', expired);
+  assert.equal(choice.status, 'choose_window');
+  assert.equal(choice.ticket, undefined);
+  assert.equal(choice.draft, null);
+  const pendingWindow = choice.pendingWindow;
+  assert.ok(pendingWindow);
+  assert.equal(pendingWindow.offeredWindows[0].startsAt, second);
+  const retry = (start: string) => executeSupportTool({ name: 'prepare_ticket', arguments: { followUpMode: 'selected', followUp: start } },
+    { ...context, pendingWindow }, 'retry', expired);
+  assert.equal(retry(first).status, 'choose_window');
+  const revised = retry(second).draft;
+  assert.ok(revised);
+  assert.equal(revised.id, draft.id);
+  assert.equal(revised.issue, draft.issue);
+  assert.equal(revised.startsAt, second);
+  assert.equal(executeSupportTool(confirm, { ...context, draft: revised }, 'confirmed-again', expired).ticket?.startsAt, second);
+});
+
+test('an ordinary ticket can schedule its first follow-up and later move the confirmed window', async () => {
+  let turn = 'ordinary';
+  const { invoke, storage, writes } = hostedSession('[]', () => turn);
+  const ordinary = await invoke({ name: 'prepare_ticket', arguments: { summary: 'Microphone is silent.', followUpMode: 'none', followUp: '' } });
+  assert.ok(ordinary.draft);
+  assert.equal(ordinary.draft.followUpScheduled, false);
+  assert.equal(writes(), 0);
+  const ticketId = ordinary.draft.id;
+  turn = 'confirm ordinary';
+  await invoke({ name: 'create_ticket', arguments: { draftId: ticketId, confirmed: true } });
+  assert.equal(readSupportCases(storage)[0].followUpScheduled, false);
+  turn = 'schedule';
+  const first = await invoke({ name: 'prepare_reschedule', arguments: { ticketId, followUpMode: 'next_available', followUp: '' } });
+  assert.ok(first.draft);
+  assert.equal(first.draft.startsAt, availableWindows(new Date())[0]);
+  const confirm: ToolCall = { name: 'update_ticket', arguments: { ticketId, draftId: ticketId, confirmed: true } };
+  turn = 'confirm first window';
+  assert.equal((await invoke(confirm)).status, 'saved');
+  turn = 'move';
+  const move = (followUp: string) => invoke({ name: 'prepare_reschedule', arguments: { ticketId, followUpMode: 'selected', followUp } });
+  const choice = await move(first.draft.startsAt);
+  assert.equal(choice.onSelection?.tool, 'prepare_reschedule');
+  assert.equal(choice.onSelection.arguments.ticketId, ticketId);
+  const choices = choice.offeredWindows;
+  assert.ok(choices);
+  assert.ok(choices.every(w => w.id !== 'window-' + first.draft!.startsAt.slice(0, 10)));
+  turn = 'choose';
+  const revised = await move(choices[0].id);
+  const later = revised.draft?.startsAt;
+  assert.ok(later);
+  assert.equal('window-' + later.slice(0, 10), choices[0].id);
+  assert.equal(readSupportCases(storage)[0].startsAt, first.draft.startsAt);
+  turn = 'confirm change';
+  assert.equal((await invoke(confirm)).status, 'saved');
+  assert.deepEqual(readSupportCases(storage).map(t => [t.id, t.startsAt, t.followUpScheduled]), [[ticketId, later, true]]);
+  assert.equal(writes(), 3);
 });
