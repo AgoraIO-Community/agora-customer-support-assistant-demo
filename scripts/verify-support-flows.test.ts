@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { POST as execute } from '../app/api/support/execute/route';
-import { createSupportClient, SAMPLE_IDENTITY } from '../lib/support-client';
+import { createSupportClient, SAMPLE_IDENTITY, type Activity } from '../lib/support-client';
 import { readSupportCases, SUPPORT_STORAGE_KEY } from '../lib/support-cases';
 import { signSupport } from '../lib/support-dispatch';
 import { waitForReceipt } from '../lib/support-receipt';
@@ -9,7 +9,8 @@ import { seedCustomers, seedHistory, type ToolCall } from '../lib/support-tools'
 
 process.env.NEXT_AGORA_APP_CERTIFICATE = 'a'.repeat(32);
 
-function hostedSession(initialRecords: string, callerTurn?: () => string, callerText?: () => string) {
+function hostedSession(initialRecords: string, callerTurn?: () => string, callerText?: () => string,
+  acknowledge: (entry: Activity, turn?: string) => Promise<void> = async () => {}) {
   const values = new Map([[SUPPORT_STORAGE_KEY, initialRecords]]);
   let writes = 0;
   const storage: Storage = {
@@ -24,7 +25,7 @@ function hostedSession(initialRecords: string, callerTurn?: () => string, caller
   let acknowledgment: { sealed: string; failed: boolean } | undefined;
   const receive = createSupportClient({
     storage, ...session, callerTurn, callerText, identity: () => SAMPLE_IDENTITY, active: () => true,
-    display() {}, acknowledge: async () => {},
+    display() {}, acknowledge,
     async request(path, init) {
       if (path === '/api/support/execute') return execute(new Request('http://localhost' + path, init));
       assert.equal(path, '/api/support/dispatch');
@@ -210,4 +211,43 @@ test('both scopes are searched together while only a returned guide can spend th
   assert.ok('evidence' in result && Array.isArray(result.evidence) && result.evidence.some(doc => doc.title === 'Specific steps'));
   await search('refine', 'Specific steps');
   assert.equal(lookups, 2);
+});
+
+test('a queued hosted citation retains the caller who requested it', async t => {
+  let turn = 'first-question';
+  const receipts: [string, string | undefined][] = [];
+  const { invoke } = hostedSession('[]', () => turn, () => turn, async (entry, requestTurn) => {
+    receipts.push([entry.result.status, requestTurn]);
+  });
+  const quote = 'Join the channel with the Web SDK.';
+  const hit = { title: 'Web guide', url: 'https://docs.agora.io/en/web/join', content: quote };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    result: { content: [{ type: 'text', text: JSON.stringify({ hits: [hit] }) }] },
+  }));
+  await invoke({ name: 'search_documentation', arguments: { mode: 'new', query: 'web join' } });
+  const citation = invoke({ name: 'cite_documentation', arguments: { reference: '1', quote, answer: quote } });
+  turn = 'different-question';
+  assert.equal((await citation).status, 'cited');
+  assert.deepEqual(receipts, [['evidence', 'first-question'], ['cited', 'first-question']]);
+});
+
+test('hosted search accepts a query alone and cites the requested SDK call from an official source', async t => {
+  const { invoke } = hostedSession('[]');
+  const snippet = 'await player.start(track);';
+  const hit = { title: 'Playback quickstart', url: '/en/playback/quickstart', content: snippet };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    result: { content: [{ type: 'text', text: JSON.stringify({ hits: [hit] }) }] },
+  }));
+  const minimal = await hostedSession('[]').invoke({ name: 'search_documentation', arguments: { query: 'start playback' } });
+  assert.equal(minimal.status, 'evidence');
+  const search = await invoke({ name: 'search_documentation', arguments: { query: 'start playback', exampleMethod: 'player.start' } });
+  assert.equal(search.status, 'cited');
+  assert.partialDeepStrictEqual(search, { snippet, sources: [{ href: 'https://docs.agora.io/en/playback/quickstart' }] });
+  const args = { reference: '1', quote: snippet, answer: 'Start playback with the player.' };
+  const cited = await invoke({ name: 'cite_documentation', arguments: args });
+  assert.equal(cited.status, 'cited');
+  assert.partialDeepStrictEqual(cited, { sources: [{ href: 'https://docs.agora.io/en/playback/quickstart' }] });
+  const unsupported = await invoke({ name: 'cite_documentation', arguments: { ...args, quote: 'An unrelated and unsupported phrase.' } });
+  assert.equal(unsupported.status, 'error');
+  assert.equal('snippet' in unsupported, false);
 });

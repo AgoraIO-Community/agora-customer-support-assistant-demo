@@ -47,6 +47,7 @@ export const help: Record<string, string> = {
   lead: 'Exact title from linkedGuides in returned evidence. Empty unless following that reference.',
   query: 'English search terms including the confirmed product, feature and the current question, including on follow-ups.',
   product: 'Exact product facet or empty for cross-product search.', platform: 'Client operating system or web, if specified. Never put a product name in this field.',
+  exampleMethod: 'For a requested code example, the SDK method in sample code, such as client.join. Omit for other questions.',
   quickstart: 'True for general getting-started instructions. False for a specific SDK requirement or operation.',
   overview: 'True only when requesting a product overview page.',
   integration: 'True only when adding a feature to an existing application.',
@@ -84,7 +85,7 @@ export function readLocalCall(command: { action?: unknown; arguments?: unknown }
 }
 export const hostedToolFields = {
   ...toolFields,
-  search_documentation: ['query', 'alternate', 'productName', 'product', 'platform', 'code', 'quickstart', 'overview', 'integration', 'mode', 'changedDetail', 'lead'],
+  search_documentation: ['query', 'exampleMethod', 'alternate', 'productName', 'product', 'platform', 'code', 'quickstart', 'overview', 'integration', 'mode', 'changedDetail', 'lead'],
   cite_documentation: ['reference', 'quote', 'answer'],
 } as const;
 export type ToolName = keyof typeof hostedToolFields;
@@ -94,6 +95,7 @@ export type ToolResult = {
   documentation?: DocumentState;
   evidence?: ReturnType<typeof import('./support-documentation').documentationSourceContext>[];
   sources?: import('./support-documentation').SupportDocument[];
+  snippet?: string;
   message: string; customer?: Customer; history?: SupportCase[]; ticket?: SupportCase; draft?: Draft | null;
 };
 export type DocumentState = {

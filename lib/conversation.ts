@@ -4,18 +4,13 @@ import {
   type TranscriptHelperItem,
   type UserTranscription,
 } from 'agora-agent-client-toolkit';
+import { normalizeProseSpacing } from './support-message-format';
+import type { DocumentReference } from './document-references';
 import type { IMessageListItem } from 'agora-agent-uikit';
 
-// Fixes compacted punctuation emitted by some TTS/ASR providers where sentence-ending
-// characters run directly into the next word (e.g. "Hello.World" → "Hello. World").
-export function normalizeTranscriptSpacing(text: string): string {
-  return text
-    .replace(/\{DOC\|[^{}]*\}|https?:\/\/[^\s<>{}]+|[.!?,](?=[A-Za-z])/gi, part => (
-      part.length === 1 ? part + ' ' : part
-    ))
-    .replace(/[^\S\n]{2,}/g, ' ')
-    .trim();
-}
+export type SupportTranscriptItem = TranscriptHelperItem<Partial<UserTranscription | AgentTranscription>> & {
+  references?: DocumentReference[];
+};
 
 // Agora timestamps vary by source: some RTM payloads use Unix-seconds while
 // RTC events use milliseconds. Values already above 1e12 are milliseconds; others need scaling.
@@ -28,10 +23,11 @@ export function normalizeTimestampMs(timestamp: number): number {
 // equivalent TurnStatus enums that TypeScript won't narrow across package boundaries.
 // `_time` may arrive in seconds or milliseconds depending on the event source.
 export function toMessageListItem(
-  item: TranscriptHelperItem<Partial<UserTranscription | AgentTranscription>>,
-): IMessageListItem {
+  item: SupportTranscriptItem,
+): IMessageListItem & { references?: DocumentReference[] } {
   return {
     turn_id: item.turn_id,
+    references: item.references,
     uid: Number(item.uid) || 0,
     text: typeof item.text === 'string' ? item.text : '',
     status: item.status as unknown as IMessageListItem['status'],
@@ -44,18 +40,15 @@ export function toMessageListItem(
 
 // uid="0" is the toolkit's sentinel for local-user speech. Without remapping it to
 // the actual RTC UID, the transcript panel renders the user's speech on the agent's side.
-// Also normalises punctuation spacing so all turns display consistently.
+// Preserve raw text until the renderer can distinguish prose from code.
 export function normalizeTranscript(
-  transcript: TranscriptHelperItem<Partial<UserTranscription | AgentTranscription>>[],
+  transcript: SupportTranscriptItem[],
   localUID: string,
 ) {
   return transcript.map((item) => {
     const remappedUID = item.uid === '0' ? localUID : item.uid;
-    const normalizedText =
-      typeof item.text === 'string'
-        ? normalizeTranscriptSpacing(item.text)
-        : item.text;
-    return { ...item, uid: remappedUID, text: normalizedText };
+    const text = remappedUID === localUID && typeof item.text === 'string' ? normalizeProseSpacing(item.text) : item.text;
+    return { ...item, uid: remappedUID, text };
   });
 }
 
@@ -65,7 +58,7 @@ export function normalizeTranscript(
 // INTERRUPTED turns must be included: if the agent's first turn is cut off and
 // omitted, messageList stays empty and the first interrupted turn is never shown.
 export function getMessageList(
-  transcript: TranscriptHelperItem<Partial<UserTranscription | AgentTranscription>>[],
+  transcript: SupportTranscriptItem[],
 ) {
   return transcript
     .filter((item) => item.status !== TurnStatus.IN_PROGRESS)
@@ -76,7 +69,7 @@ export function getMessageList(
 // At most one turn is in-progress at a time. The transcript panel renders this
 // as a live streaming bubble, distinct from the static message history.
 export function getCurrentInProgressMessage(
-  transcript: TranscriptHelperItem<Partial<UserTranscription | AgentTranscription>>[],
+  transcript: SupportTranscriptItem[],
 ) {
   const item = transcript.find((entry) => entry.status === TurnStatus.IN_PROGRESS);
   return item ? toMessageListItem(item) : null;

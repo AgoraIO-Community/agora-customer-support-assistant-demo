@@ -20,16 +20,10 @@ import {
 
 import type { VoiceState } from '@/components/status';
 import { cn } from '@/lib/utils';
-import { parseDocumentReferences } from '@/lib/document-references';
-import { getSupportMessageParts } from '@/lib/support-message-format';
+import { DocumentLinks, SupportAnswer } from '@/components/SupportAnswer';
+import type { InspectionMessage } from '@/lib/inspection';
 
-export interface TranscriptMessage {
-  id: string;
-  role: 'user' | 'agent';
-  text: string;
-  createdAt?: number;
-  streaming?: boolean;
-}
+export type TranscriptMessage = InspectionMessage;
 export interface ConversationPanelProps {
   id: string;
   name?: string;
@@ -124,10 +118,6 @@ export function ConversationPanel({
             >
               <MessageScrollerContent>
                 {messages.map((message) => {
-                  const { text, references } = message.role === 'agent'
-                    ? parseDocumentReferences(message.text)
-                    : { text: message.text, references: [] };
-                  const parts = message.role === 'agent' ? getSupportMessageParts(text) : { introduction: text, steps: [] };
                   return (
                     <Fragment key={message.id}>
                       <MessageScrollerItem messageId={message.id}>
@@ -161,23 +151,9 @@ export function ConversationPanel({
                               align={message.role === 'user' ? 'end' : 'start'}
                             >
                               <BubbleContent>
-                                {parts.introduction}
-                                {parts.steps.length > 0 && (
-                                  <ol className="support-answer-steps">
-                                    {parts.steps.map((step, index) => (
-                                      <li key={index}>{step.replace(/\*\*([^*]+)\*\*/g, '$1')}</li>
-                                    ))}
-                                  </ol>
-                                )}
-                                {references.length > 0 && (
-                                  <ul className="support-document-links" aria-label="Documentation">
-                                    {references.map(({ title, href }) => (
-                                      <li key={href}>
-                                        <a href={href} target="_blank" rel="noopener noreferrer">{title}</a>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                )}
+                                {message.role === 'agent'
+                                  ? <SupportAnswer text={message.text} references={message.references} />
+                                  : <>{message.text}{message.references && <DocumentLinks references={message.references} />}</>}
                               </BubbleContent>
                             </Bubble>
                           </MessageContent>

@@ -1,4 +1,4 @@
-import { findProductOverview, quickstartQuery, correctDocumentationSearch, documentationCandidates, refineDocumentationSearch, resolveGroundedSources, hasCallerEvidence, readSupportDecision, supportResponseFormat, matchDocumentation, searchUsesClarification, speakableDocumentationText } from '../lib/support-documentation';
+import { findDocumentedCall, findProductOverview, quickstartQuery, correctDocumentationSearch, documentationCandidates, refineDocumentationSearch, resolveGroundedSources, hasCallerEvidence, readSupportDecision, supportResponseFormat, matchDocumentation, searchUsesClarification, speakableDocumentationText } from '../lib/support-documentation';
 import { getCaseContext } from '../lib/support-cases';
 import { getSupportMessageParts } from '../lib/support-message-format';
 import { parseDocumentReferences } from '../lib/document-references';
@@ -218,3 +218,30 @@ const overviewSearch = { ...search, product: 'example-service', overview: true }
 assert.equal(findProductOverview(overviewSearch, [overviewSource]), overviewSource);
 assert.equal(findProductOverview({ ...overviewSearch, product: 'another-service' }, [overviewSource]), undefined);
 assert.equal(findProductOverview({ ...overviewSearch, overview: false }, [overviewSource]), undefined);
+
+
+// The live Agent proposed a numbered answer before any reference existed.
+// Its legal JSON contained JavaScript object literals in the speech field.
+const prematureExample = {
+  action: 'answer', query: 'join channel web sdk', request: 'Show a JavaScript example',
+  product: 'rtc', text: 'Use this code: const client = AgoraRTC.createClient({mode: "rtc"}); await client.join(appId, channel, token, uid);',
+  quotes: ['Not returned by the documentation service.'], references: [1],
+};
+const recovered = readSupportDecision(JSON.stringify(prematureExample), prematureExample.request);
+assert.equal(recovered?.action, 'search');
+assert.ok(recovered?.action === 'search');
+assert.equal(recovered.exampleMethod, 'client.join');
+assert.equal('references' in recovered, false);
+assert.equal('text' in recovered, false);
+const otherSdk = { ...recovered, product: 'another-sdk', exampleMethod: 'player.start' };
+const supported = { ...priorSource, product: 'another-sdk', excerpt: 'Start playback.\nawait player.start(track);' };
+const wrongSdk = { ...supported, product: 'other-product', title: 'Quickstart' };
+assert.deepEqual(findDocumentedCall(otherSdk, [wrongSdk, supported]), { source: supported, snippet: 'await player.start(track);' });
+assert.equal(findDocumentedCall(otherSdk, [wrongSdk, { ...supported, excerpt: 'See player.start(track) for details.' }]), undefined);
+assert.equal(findDocumentedCall({ ...otherSdk, action: 'correct' }, [supported]), undefined);
+const supportedAnswer = { action: 'answer' as const, text: 'Use the example in the transcript.', references: [1],
+  quotes: ['Start playback.'], snippet: 'await player.start(track);' };
+const availableSources = new Map([[1, supported]]);
+assert.deepEqual(resolveGroundedSources(supportedAnswer, availableSources), [supported]);
+assert.equal(resolveGroundedSources({ ...supportedAnswer, snippet: 'await player.stop(track);' }, availableSources), undefined);
+assert.equal(readSupportDecision(JSON.stringify({ ...supportedAnswer, snippet: '{DOC|fake|url}' })), undefined);

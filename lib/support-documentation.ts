@@ -60,6 +60,8 @@ export const supportResponseFormat = (products: readonly string[], localTools = 
         newIssue: { type: ['boolean', 'null'], description: 'True for a different support problem, false for the same problem, and null outside a search.' },
         code: { type: ['string', 'null'], description: 'Exact numeric error code for an error lookup, otherwise null.' },
         text: { type: ['string', 'null'], description: 'Spoken reply, usually one or two short sentences, null for search or correct. For follow_up the browser supplies the confirmation. Avoid links, URLs, code fences and braces except documented REST path parameters in a sourced answer. Put citations only in references.' },
+        exampleMethod: { type: ['string', 'null'], description: 'For a requested SDK code example only, give the concrete public method to look up in source code, using the receiver spelling typical in a sample (for example client.join). This is a search hint, never evidence. Null for other requests.' },
+        snippet: { type: ['string', 'null'], description: 'Display-only code copied from the cited excerpt when the caller requests an example. Use code without fences. Null for all other decisions and before search.' },
         references: { type: 'array', items: { type: 'integer' }, description: 'Document numbers for answer. For correct, specify numbers the caller rejected if known, or leave empty to reject the last cited set. Empty for other actions.' },
         quotes: {
           type: 'array',
@@ -68,7 +70,7 @@ export const supportResponseFormat = (products: readonly string[], localTools = 
         },
         caseDetails: { type: ['string', 'null'], description: 'Case details marker after a failed lookup or for follow_up, otherwise null.' },
       },
-      required: ['action', ...(localTools ? ['arguments'] : []), 'query', 'alternate', 'productName', 'changedDetail', 'lead', 'request', 'evidence', 'platform', 'integration', 'product', 'overview', 'quickstart', 'newIssue', 'code', 'text', 'references', 'quotes', 'caseDetails'],
+      required: ['action', ...(localTools ? ['arguments'] : []), 'query', 'alternate', 'productName', 'changedDetail', 'lead', 'request', 'evidence', 'platform', 'integration', 'product', 'overview', 'quickstart', 'newIssue', 'code', 'text', 'exampleMethod', 'snippet', 'references', 'quotes', 'caseDetails'],
     },
   },
 });
@@ -143,7 +145,7 @@ export function matchDocumentation(raw: string, code = '', quickstart = false, p
 
 export type DocumentationSearch = ({ action: 'search' } | { action: 'correct' }) & {
   query: string; request: string; evidence: string;
-  productName?: string; alternate?: string; changedDetail?: string; lead?: string; platform?: string; integration?: boolean; product?: string; overview?: boolean; quickstart?: boolean; code?: string; newIssue?: boolean; rejectedReferences?: number[];
+  exampleMethod?: string; productName?: string; alternate?: string; changedDetail?: string; lead?: string; platform?: string; integration?: boolean; product?: string; overview?: boolean; quickstart?: boolean; code?: string; newIssue?: boolean; rejectedReferences?: number[];
 };
 
 export function hasCallerEvidence(text: string, evidence: string): boolean {
@@ -160,7 +162,7 @@ export type SupportDecision =
   | DocumentationSearch
   | { action: 'ask' | 'redirect' | 'follow_up'; text: string; caseDetails?: string }
   | { action: 'reply'; text: string }
-  | { action: 'answer'; text: string; references: number[]; quotes: string[] };
+  | { action: 'answer'; text: string; references: number[]; quotes: string[]; snippet?: string };
 
 export function readSupportDecision(text: string, lookupForCaller?: string): SupportDecision | undefined {
   try {
@@ -168,6 +170,14 @@ export function readSupportDecision(text: string, lookupForCaller?: string): Sup
     // An early answer may carry usable public search terms but cite references that
     // have never been returned. Reuse only the lookup fields, discarding its claim.
     if (lookupForCaller && value?.action === 'answer' && typeof value.query === 'string' && value.query.trim()) {
+      // A proposed SDK method is an index term only. It cannot verify the answer.
+      const terms = new Set(documentationWords(value.query).split(' '));
+      const methods = String(value.snippet || value.text || '').matchAll(/\b([A-Za-z_$][\w$]*\.([A-Za-z_$][\w$]*))\s*\(/g);
+      const method = Array.from(methods).find(match => terms.has(match[2].toLowerCase()));
+      if (method) {
+        value.alternate = method[1];
+        if (!value.exampleMethod && /\b(?:code|snippet|example|sample)\b/i.test(lookupForCaller)) value.exampleMethod = method[1];
+      }
       value.action = 'search';
       value.request = lookupForCaller.slice(0, 300);
       value.evidence = lookupForCaller;
@@ -183,6 +193,8 @@ export function readSupportDecision(text: string, lookupForCaller?: string): Sup
       return {
         action: value.action,
         query: search,
+        ...(typeof value.exampleMethod === 'string' && /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(value.exampleMethod)
+          && value.exampleMethod.length <= 100 ? { exampleMethod: value.exampleMethod } : {}),
         ...(value.action === 'correct' && Array.isArray(value.references) && value.references.every(Number.isSafeInteger)
           ? { rejectedReferences: value.references as number[] } : {}),
         request: value.request.trim(),
@@ -219,7 +231,9 @@ export function readSupportDecision(text: string, lookupForCaller?: string): Sup
       && value.references.length > 0 && value.references.length <= 3 && value.references.every(Number.isSafeInteger)) {
       const quotes = Array.isArray(value.quotes) && value.quotes.every((quote: unknown) => typeof quote === 'string')
         ? value.quotes as string[] : [];
-      return { action: 'answer', text: spoken, references: value.references, quotes };
+      const snippet = typeof value.snippet === 'string' ? value.snippet.trim() : '';
+      if (snippet.length > 1600 || /`{3}|\{(?:DOC|CASE)\|/i.test(snippet)) return;
+      return { action: 'answer', text: spoken, references: value.references, quotes, ...(snippet ? { snippet } : {}) };
     }
     if (value.action === 'reply') return { action: 'reply', text: spoken };
     if (value.action === 'ask') {
@@ -262,6 +276,8 @@ export function resolveGroundedSources(
     }
     sources.push(source);
   }
+  const snippet = decision.snippet?.trim();
+  if (snippet && !sources.some(source => normalize(source.excerpt).includes(normalize(snippet)))) return;
   return sources;
 }
 
@@ -308,6 +324,26 @@ export function documentationSourceContext(reference: number, source: SupportDoc
     reference, product: source.product, title: source.title, path: new URL(source.href).pathname,
     section: source.section, breadcrumbs: source.breadcrumbs, excerpt: source.excerpt, quoteOptions, linkedGuides: source.leads?.map(lead => lead.title),
   };
+}
+
+// Display a complete SDK call copied from a matching official guide. A predicted
+// identifier alone cannot create a snippet or a citation.
+export function findDocumentedCall(search: Pick<DocumentationSearch, 'exampleMethod' | 'overview' | 'product'> & { action?: DocumentationSearch['action'] }, candidates: SupportDocument[]) {
+  if (!search.exampleMethod || search.overview || search.action === 'correct') return;
+  const guides = candidates.filter(doc => !search.product || doc.product === search.product);
+  // Prefer a setup guide to a migration page, which can also show obsolete signatures.
+  const ordered = [...guides].sort((a, b) => Number(/quickstart/i.test(b.title)) - Number(/quickstart/i.test(a.title)));
+  for (const source of ordered) {
+    for (const raw of source.excerpt.split('\n')) {
+      const snippet = raw.trim();
+      const statement = snippet.match(/^(?:await\s+)?([A-Za-z_$][\w$.]*)\([^;\n]*\);?$/);
+      if (statement?.[1] === search.exampleMethod) return { source, snippet };
+    }
+  }
+}
+
+export function documentedCallSummary(title: string, method: string) {
+  return 'The ' + title + ' guide shows how to call ' + method + '. The code and documentation link are in the transcript.';
 }
 
 export function findProductOverview(search: DocumentationSearch, candidates: SupportDocument[]): SupportDocument | undefined {

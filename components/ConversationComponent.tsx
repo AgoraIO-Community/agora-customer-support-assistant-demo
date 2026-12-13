@@ -23,9 +23,6 @@ import {
   MessageType,
   MessageSalStatus,
   TranscriptHelperMode,
-  type TranscriptHelperItem,
-  type UserTranscription,
-  type AgentTranscription,
 } from 'agora-agent-client-toolkit';
 import { VoiceDock } from './agent-ui/voice-dock';
 import type { VoiceState } from './status';
@@ -33,6 +30,7 @@ import { DEFAULT_AGENT_UID } from '@/lib/agora';
 import {
   getCurrentInProgressMessage,
   getMessageList,
+  type SupportTranscriptItem,
   normalizeTimestampMs,
   normalizeTranscript,
 } from '@/lib/conversation';
@@ -44,12 +42,13 @@ import {
 import { ConnectionStatusPanel } from './ConnectionStatusPanel';
 import { QuickstartConversationLayout } from './QuickstartConversationLayout';
 import { mapSignalState, type MicrophoneState } from '@/lib/agent-signal';
+import { createTranscriptCitations } from '@/lib/transcript-citations';
 import { lookupDocumentationIssue } from '@/lib/documentation-issue';
 import type { DocumentState } from '@/lib/support-tools';
 import { createSupportClient, BUSINESS_RESULT } from '@/lib/support-client';
 import { readLocalCall } from '@/lib/support-tools';
 import {
-  documentationKey, documentationSourceContext, findProductOverview, DOC_RESULT_PREFIX, readSupportDecision,
+  documentationKey, documentationSourceContext, documentedCallSummary, findDocumentedCall, findProductOverview, DOC_RESULT_PREFIX, readSupportDecision,
   resolveGroundedSources, speakableDocumentationText, type DocumentationResult,
   type DocumentationSearch, type SupportDocument,
 } from '@/lib/support-documentation';
@@ -143,7 +142,7 @@ export default function ConversationComponent({
 
   // Transcript + agent state — managed with AgoraVoiceAI (see effect below).
   const [rawTranscript, setRawTranscript] = useState<
-    TranscriptHelperItem<Partial<UserTranscription | AgentTranscription>>[]
+    SupportTranscriptItem[]
   >([]);
   const [agentState, setAgentState] = useState<AgentState | null>(null);
   const [agentMetrics, setAgentMetrics] = useState<ModuleMetric[]>([]);
@@ -353,9 +352,9 @@ export default function ConversationComponent({
         let callerText = '';
         let unsuccessfulQueries: string[] = [];
         let nextReference = 1;
-        const sentReplies = new Map<string, string>();
-        const sourcedTranscript = new Map<string, string>();
-        const speechKey = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+        const citations = createTranscriptCitations(Boolean(agoraData.supportProof));
+        let latestTranscript: SupportTranscriptItem[] = [];
+        let localCitation = 0;
         const speak = async (text: string, confirmation = false) => {
           try {
             await ai.speak(agentUID, {
@@ -371,12 +370,11 @@ export default function ConversationComponent({
         const finishRound = () => {
           if (round) round.done = true;
         };
-        const speakWithSources = (text: string, sources: SupportDocument[]) => {
-          const citations = sources.map(source => '{DOC|' + source.title.replace(/[{}|]/g, '') + '|' + source.href + '}').join(' ');
+        const speakWithSources = (text: string, sources: SupportDocument[], snippet?: string) => {
           const spoken = speakableDocumentationText(text);
-          const key = speechKey(spoken);
-          sentReplies.set(key, [text, citations].filter(Boolean).join(' '));
-          void speak(spoken).catch(() => { sentReplies.delete(key); });
+          const operation = 'local:' + ++localCitation;
+          citations.record(operation, { caller: callerTurn, spoken, snippet, references: sources });
+          void speak(spoken).catch(() => { citations.discard(operation); renderTranscript(); });
         };
         const think = (message: object) => ai.think(agentUID, {
           text: DOC_RESULT_PREFIX + JSON.stringify(message),
@@ -408,7 +406,7 @@ export default function ConversationComponent({
             status: activeRound.status,
             sources: [...activeRound.documents].map(([reference, source]) => documentationSourceContext(reference, source)),
             canRefine: !activeRound.refined,
-            instruction: 'Return one valid support decision. For answer, supply short plain text, current reference numbers and exact supporting quotes. Only follow a named linked guide if canRefine is true. Otherwise explain the gap. Ask only for information the caller must provide.',
+            instruction: 'Return one valid support decision. For answer, supply short plain text, current reference numbers and exact supporting quotes. For requested examples copy source code into snippet, never into text. Only follow a named linked guide if canRefine is true. Otherwise explain the gap. Ask only for information the caller must provide.',
           }).catch(() => {
             if (round !== activeRound || activeRound.done || cancelled) return;
             finishRound();
@@ -429,7 +427,8 @@ export default function ConversationComponent({
             return source ? [documentationKey(source.href)] : [];
           });
           const next = await lookupDocumentationIssue({
-            ...search, rejected, mode: followLead ? 'refine' : search.action === 'correct' ? 'correct' : search.newIssue ? 'new' : 'continue',
+            ...search, ...(search.exampleMethod ? { query: search.exampleMethod, alternate: search.query } : {}),
+            rejected, mode: followLead ? 'refine' : search.action === 'correct' ? 'correct' : search.newIssue ? 'new' : 'continue',
           }, issue, callerTurn, currentRound.callerText, async input => {
             try {
               const response = await fetch('/api/support/documentation', {
@@ -460,21 +459,23 @@ export default function ConversationComponent({
             currentRound.documents.set(reference, document);
             return documentationSourceContext(reference, document);
           });
-          const overviewSource = findProductOverview(search, candidates);
+          const example = findDocumentedCall(search, candidates);
+          const overviewSource = example?.source ?? findProductOverview(search, candidates);
           if (overviewSource) {
             const selected = [...currentRound.documents].filter(([, source]) => source === overviewSource);
             finishRound();
             unsuccessfulQueries = [];
             issue.cited = [documentationKey(overviewSource.href)];
             lastCitation = { search, sources: new Map(selected) };
-            speakWithSources('The official overview is titled ' + overviewSource.title + '.', [overviewSource]);
+            const summary = example && search.exampleMethod ? documentedCallSummary(overviewSource.title, search.exampleMethod) : 'The official overview is titled ' + overviewSource.title + '.';
+            speakWithSources(summary, [overviewSource], example?.snippet);
             return;
           }
           try {
             await think({
               request, evidence, query, code, product: search.integration && !currentRound.refined ? null : product, platform: search.platform, overview, quickstart, status: currentRound.status,
               sources, canRefine: !currentRound.refined,
-              instruction: 'Answer briefly from a current excerpt covering the requested product, edition and task. Copy an exact supporting quote. On conflicting or irrelevant evidence, state the gap. If a specific linked guide could resolve it and canRefine is true, choose search with that exact title in lead. Otherwise stop.',
+              instruction: 'Answer briefly from a current excerpt covering the requested product, edition and task. Copy an exact supporting quote. For a requested code example, copy applicable source code from the current excerpts into snippet, without fences. Keep text short and speakable. On conflicting or irrelevant evidence, state the gap. If a specific linked guide could resolve it and canRefine is true, choose search with that exact title in lead. Otherwise stop.',
             });
           } catch {
             if (!cancelled && round === currentRound && !currentRound.done) {
@@ -484,18 +485,16 @@ export default function ConversationComponent({
           }
         }
         let callerTurn = '';
-        const nativeReplySources = new Map<string, string>();
-        let nativeCitation: { caller: string; markers: string } | undefined;
         let pendingBusinessReply = false;
         let handoffReceipt: string | undefined;
         const receive = createSupportClient({
           storage: window.localStorage, identity: getIdentity, uid: agoraData.uid, channel: agoraData.channel,
           active: () => !cancelled, callerTurn: () => callerTurn, callerText: () => callerText, display: onToolActivity,
-          async acknowledge(entry) {
+          async acknowledge(entry, requestTurn) {
             if (!agoraData.supportProof) {
-              if (entry.result.status === 'cited' && entry.result.sources) {
-                const citations = entry.result.sources.map(s => '{DOC|' + s.title.replace(/[{}|]/g, '') + '|' + s.href + '}').join(' ');
-                nativeCitation = { caller: callerTurn, markers: citations };
+              if (requestTurn && entry.result.status === 'cited' && entry.result.sources?.length) {
+                citations.record(entry.operation, { caller: requestTurn, spoken: entry.result.message, references: entry.result.sources, snippet: entry.result.snippet });
+                renderTranscript();
               }
               return;
             }
@@ -537,31 +536,13 @@ export default function ConversationComponent({
         };
         rtmClient.addEventListener('message', onRequest);
         detachSupport = () => rtmClient.removeEventListener('message', onRequest);
+        function renderTranscript() {
+          if (cancelled) return;
+          setRawTranscript(citations.render(latestTranscript, agentUID));
+        }
         ai.on(AgoraVoiceAIEvents.TRANSCRIPT_UPDATED, (transcript) => {
-          let transcriptCaller = '';
-          setRawTranscript(transcript.flatMap(item => {
-            if (typeof item.text !== 'string' || (item.text.startsWith(DOC_RESULT_PREFIX) || item.text.startsWith(BUSINESS_RESULT))) return [];
-            if (item.uid !== agentUID) {
-              if (item.metadata?.object === MessageType.USER_TRANSCRIPTION && item.metadata.final === true) transcriptCaller = item.uid + ':' + item.stream_id + ':' + item.turn_id;
-              return [item];
-            }
-            if (item.text.trimStart().startsWith('{')) return [];
-            const key = item.stream_id + ':' + item.turn_id;
-            if (nativeCitation && nativeCitation.caller === transcriptCaller && item.text.trim()
-                && item.metadata?.object === MessageType.AGENT_TRANSCRIPTION && !completedTurns.has(item.uid + ':' + key)) {
-              nativeReplySources.set(key, nativeCitation.markers);
-              nativeCitation = undefined;
-            }
-            const nativeMarkers = nativeReplySources.get(key);
-            if (nativeMarkers) return [{ ...item, text: item.text + ' ' + nativeMarkers }];
-            const spokenKey = speechKey(item.text);
-            const sourcedReply = sentReplies.get(spokenKey);
-            if (sourcedReply) {
-              sourcedTranscript.set(key, sourcedReply);
-              sentReplies.delete(spokenKey);
-            }
-            return [{ ...item, text: sourcedTranscript.get(key) ?? item.text }];
-          }));
+          latestTranscript = transcript;
+          renderTranscript();
           if (cancelled) return;
           for (const item of transcript) {
             if (typeof item.text !== 'string') continue;
@@ -598,9 +579,10 @@ export default function ConversationComponent({
                   }
                 } catch { /* A partial or ordinary reply cannot invoke tools. */ }
               }
-              const decision = readSupportDecision(item.text);
+              const decision = readSupportDecision(item.text, round && !round.search ? round.callerText : undefined);
               if (!decision) {
                 if (round && !round.done && item.text.trimStart().startsWith('{')) {
+                  if (!round.search && requestCurrentSearch()) continue;
                   if (retryDocumentationDecision()) continue;
                   finishRound();
                   lookupController?.abort();
@@ -663,7 +645,7 @@ export default function ConversationComponent({
                     search: previousSearch,
                     sources: new Map(sources.map((source, index) => [decision.references[index], source])),
                   };
-                  speakWithSources(decision.text, sources);
+                  speakWithSources(decision.text, sources, decision.snippet);
                   continue;
                 }
                 if (retryDocumentationDecision()) continue;
@@ -983,6 +965,7 @@ export default function ConversationComponent({
         role: String(message.uid) === agentUID ? 'agent' : 'user',
         text: message.text?.trim() || '…',
         createdAt: message.createdAt,
+        references: message.references,
         streaming: message === currentInProgressMessage,
       })),
       interruptions,

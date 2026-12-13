@@ -6,7 +6,7 @@ export const BUSINESS_RESULT = 'Application support tool result: ';
 export const SAMPLE_IDENTITY: Identity = { name: seedCustomers[0].name, email: seedCustomers[0].email };
 export function createSupportClient(options: {
   storage: Storage; channel: string; uid: string; identity: () => Identity;
-  display: (entry: Activity) => void; acknowledge: (entry: Activity) => Promise<void>;
+  display: (entry: Activity) => void; acknowledge: (entry: Activity, callerTurn?: string) => Promise<void>;
   active: () => boolean; callerTurn?: () => string; callerText?: () => string; request?: typeof fetch;
 }) {
   let draft: Draft | undefined;
@@ -16,7 +16,7 @@ export function createSupportClient(options: {
   let documentation: DocumentState | undefined;
   const completed = new Map<string, Activity>();
   let queue = Promise.resolve();
-  async function execute(operation: string, request: string, expiresAt: number, call?: ToolCall) {
+  async function execute(operation: string, request: string, expiresAt: number, callerTurn?: string, callerText?: string, call?: ToolCall) {
     if (!options.active()) return;
     const identity = options.identity();
     const key = JSON.stringify(identity);
@@ -34,8 +34,7 @@ export function createSupportClient(options: {
     } catch {
       // Hosted documentation calls can execute without the browser's ticket snapshot.
     }
-    const callerTurn = options.callerTurn?.();
-    const context = { tickets, identity, customerId, draft, callerTurn, callerText: options.callerText?.(), reviewedTurn, documentation };
+    const context = { tickets, identity, customerId, draft, callerTurn, callerText, reviewedTurn, documentation };
     const response = await (options.request ?? fetch)('/api/support/execute', {
       method: 'POST', signal: AbortSignal.timeout(Math.max(1, expiresAt - Date.now())), headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ operation, request, channel: options.channel, uid: options.uid, call, context }),
@@ -70,7 +69,7 @@ export function createSupportClient(options: {
     }
     completed.set(operation, entry);
     options.display(entry);
-    await options.acknowledge(entry);
+    await options.acknowledge(entry, callerTurn);
     if (!call) {
       if (!sealed) throw new Error('Missing signed tool result.');
       const receipt = await (options.request ?? fetch)('/api/support/dispatch', {
@@ -82,12 +81,14 @@ export function createSupportClient(options: {
     }
   }
   return function receive(operation: string, request: string, call?: ToolCall, expiresAt = Date.now() + 12000) {
+    const callerTurn = options.callerTurn?.();
+    const callerText = options.callerText?.();
     const run = async () => {
       if (Date.now() >= expiresAt) throw new Error('The support operation expired.');
       if (typeof navigator !== 'undefined' && navigator.locks) {
-        await navigator.locks.request(SUPPORT_STORAGE_KEY, { signal: AbortSignal.timeout(Math.max(1, expiresAt - Date.now())) }, () => execute(operation, request, expiresAt, call));
+        await navigator.locks.request(SUPPORT_STORAGE_KEY, { signal: AbortSignal.timeout(Math.max(1, expiresAt - Date.now())) }, () => execute(operation, request, expiresAt, callerTurn, callerText, call));
       } else {
-        await execute(operation, request, expiresAt, call);
+        await execute(operation, request, expiresAt, callerTurn, callerText, call);
       }
     };
     const next = queue.then(run).catch(async error => {

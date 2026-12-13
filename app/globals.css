@@ -978,7 +978,16 @@ button:disabled {
 .support-receipt p, .support-receipt dd { overflow-wrap: anywhere; }
 .support-receipt a { justify-self: start; }
 
-.support-answer-steps {
+.support-answer { white-space: normal; overflow-wrap: anywhere; }
+.support-answer > * + * { margin-block-start: .6em; }
+.support-answer p { white-space: pre-line; }
+.support-answer pre, .support-official-example pre { max-width: 100%; overflow-x: auto; white-space: pre; border-radius: .5rem; background: var(--muted); padding: .75em 1em; }
+.support-official-example figcaption { font-size: .85em; font-weight: 600; margin-block-end: .3em; }
+.support-official-example { margin-block-end: .35em; }
+.support-answer code, .support-official-example code { font-family: ui-monospace, monospace; font-size: .92em; }
+.support-answer blockquote { border-inline-start: 2px solid var(--border); padding-inline-start: .75em; }
+.support-answer ul { list-style: disc; padding-inline-start: 1.5em; }
+.support-answer ol {
   display: grid;
   gap: 8px;
   list-style: decimal;
@@ -991,7 +1000,7 @@ button:disabled {
   margin-block-start: 12px;
   overflow-wrap: anywhere;
 }
-.support-document-links a {
+.support-answer a, .support-document-links a {
   color: var(--primary);
   text-decoration: underline;
   text-underline-offset: 3px;

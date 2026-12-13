@@ -4,11 +4,14 @@ import { ConversationPanel } from './agent-ui/conversation-panel';
 import type { VoiceState } from './status';
 import { getScenarioPresentation } from '@/lib/presentation';
 
+import type { DocumentReference } from '@/lib/document-references';
+
 type TranscriptMessage = {
   turn_id?: string | number;
   uid: number;
   text?: string;
   createdAt?: number;
+  references?: DocumentReference[];
 };
 type Props = {
   messageList: TranscriptMessage[];
@@ -33,6 +36,7 @@ export function QuickstartTranscriptPanel({
     role: String(message.uid) === agentUID ? 'agent' as const : 'user' as const,
     text: message.text?.trim() || '…',
     createdAt: message.createdAt,
+    references: message.references,
     streaming: message === currentInProgressMessage,
   }));
   return (

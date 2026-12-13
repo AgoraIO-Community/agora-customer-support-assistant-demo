@@ -70,6 +70,12 @@ async function main() {
           assert.deepEqual(definition.function.parameters?.required, fields);
           assert.deepEqual(definition.server.body?.arguments, Object.fromEntries(fields.map(f => [f, '{{args.' + f + '}}'])));
         }
+        const search = tool('search_documentation');
+        assert.deepEqual(search.function.parameters?.required, ['search']);
+        const schema = search.function.parameters?.properties?.search as { required: string[]; properties: Record<string, unknown> };
+        assert.deepEqual(schema.required, ['query']);
+        assert.partialDeepStrictEqual(schema.properties.quickstart, { type: 'boolean' });
+        assert.equal(search.server.body?.arguments, '{{args.search}}');
         assert.equal(tools.length, 12);
         assert.ok(actual.llm?.tools?.every(t => t.server.url === 'https://support.example.test/api/support/dispatch'));
       } else {

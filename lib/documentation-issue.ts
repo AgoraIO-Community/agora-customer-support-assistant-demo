@@ -2,7 +2,7 @@ import { documentationCandidates, documentationKey, hasCallerEvidence, type Docu
 import type { DocumentState } from './support-tools';
 
 export type LookupRequest = {
-  query: string; alternate?: string; productName?: string; product?: string; platform?: string; code?: string;
+  exampleMethod?: string; query: string; alternate?: string; productName?: string; product?: string; platform?: string; code?: string;
   overview?: boolean; quickstart?: boolean; integration?: boolean;
   changedDetail?: string; lead?: string; rejected?: string[]; mode: 'new' | 'continue' | 'correct' | 'refine';
 };
