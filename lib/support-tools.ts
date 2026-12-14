@@ -35,9 +35,9 @@ export const descriptions: Record<ToolName, string> = {
   search_documentation: 'Search official Agora documentation for product questions, troubleshooting, SDK requirements or how to do something. No customer or ticket is needed.',
   cite_documentation: 'Verify a source number and verbatim excerpt supporting the spoken answer. After verification say the returned answer to the caller.',
   lookup_customer: 'Only for a customer record or ticket operation. Load the fictional name/email selected on the page, profile and history. No identity arguments.',
-  prepare_ticket: 'Draft a new ticket for a new issue, or revise its unsaved draft. For changes to an existing ticket use update_ticket. The selected fictional profile is loaded automatically. Use the issue already described as summary, even if some details are unknown. Do not ask for an optional field. Read back the review and wait for the next caller turn.',
+  prepare_ticket: 'Draft a new ticket, revise it, or apply a time choice to the current new ticket. When the caller answers with an offered day, call this tool with that window id before asking for confirmation. For changes to an existing ticket use update_ticket. The selected fictional profile is loaded automatically. Summarize the support problem in summary. Put the time request in the follow-up fields. Do not ask for an optional field. Read back the review and wait for the next caller turn.',
   review_ticket: 'Show the pending draft and follow-up time without changing or confirming it.',
-  cancel_draft: 'Cancel a pending draft without changing any saved ticket.',
+  cancel_draft: 'Discard the current draft only when the caller explicitly asks to discard it or agrees to the discard question. Looking up or mentioning another ticket keeps the draft.',
   create_ticket: 'Save the exact reviewed draft only after explicit confirmation.',
   get_ticket: 'Look up the specified six-digit CS ticket and its calendar window.',
   prepare_reschedule: 'Change the time of a saved ticket identified by the caller. For a new ticket or any clarification during intake continue preparing the new ticket.',
@@ -97,7 +97,7 @@ export const hostedToolFields = {
 export type ToolName = keyof typeof hostedToolFields;
 export type ToolCall = { name: ToolName; arguments: Record<string, unknown> };
 export type ToolResult = {
-  status: 'profile' | 'review' | 'cancelled' | 'found' | 'ready_to_save' | 'save_unconfirmed' | 'saved' | 'identity_needed' | 'error' | 'evidence' | 'cited' | 'no_match' | 'unavailable' | 'awaiting_confirmation' | 'choose_window';
+  status: 'profile' | 'review' | 'cancelled' | 'found' | 'ready_to_save' | 'save_unconfirmed' | 'saved' | 'identity_needed' | 'error' | 'evidence' | 'cited' | 'no_match' | 'unavailable' | 'awaiting_confirmation' | 'choose_window' | 'draft_in_progress';
   pendingWindow?: PendingWindow;
   documentation?: DocumentState;
   evidence?: ReturnType<typeof import('./support-documentation').documentationSourceContext>[];
@@ -105,6 +105,30 @@ export type ToolResult = {
   snippet?: string;
   message: string; customer?: Customer; history?: SupportCase[]; ticket?: SupportCase; draft?: Draft | null;
 };
+// Only the browser retains the working draft. Both voice transports receive this readback.
+export function draftReviewForModel(result: ToolResult, transport: 'hosted' | 'local') {
+  const { status, draft } = result;
+  if (!draft || (status !== 'review' && status !== 'awaiting_confirmation')) return;
+  const proposedWindow = draft.followUpScheduled ? describeWindow(draft.startsAt) : undefined;
+  const issue = draft.issue.replace(/[.!?]+$/, '');
+  let message = `Your draft is about ${issue}. Should I save this ticket?`;
+  if (proposedWindow) {
+    message = draft.previousVersion
+      ? `The change to ticket ${draft.id} is pending. Would you like me to set the follow-up to ${proposedWindow}?`
+      : `Your follow-up is not booked yet. Would you like me to book ${proposedWindow} and save the ticket about ${issue}?`;
+  }
+  return {
+    status, saved: false, draftId: draft.id, ...(draft.previousVersion ? { ticketId: draft.id } : {}),
+    onConfirmation: draft.previousVersion
+      ? { tool: transport === 'hosted' ? 'confirm_reschedule' : 'update_ticket', arguments: { ticketId: draft.id, draftId: draft.id, confirmed: true } }
+      : { tool: 'create_ticket', arguments: { draftId: draft.id, confirmed: true } },
+    issue: draft.issue, priority: draft.priority, note: draft.note,
+    ...(proposedWindow ? { proposedWindow: { startsAt: draft.startsAt, label: proposedWindow } } : {}),
+    message,
+    instruction: 'Speak the message verbatim and wait. After the caller confirms on a later turn, invoke onConfirmation.tool with its arguments.',
+  };
+}
+
 export type DocumentState = {
   documents: import('./support-documentation').SupportDocument[];
   excluded: string[];
@@ -221,10 +245,11 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
   const issue = str('summary');
   const note = str('note');
   if (name === 'prepare_ticket' || name === 'prepare_reschedule') {
-    if (name === 'prepare_reschedule' && intake && !intake.previousVersion) {
-      return fail('Continue preparing the unsaved new ticket with the new-ticket tool. To reschedule a separate saved ticket, finish or cancel this intake first.');
-    }
     if (name === 'prepare_reschedule' && !ticket) return fail('Use a saved ticket number for rescheduling. Continue new-ticket intake with the new-ticket tool.');
+    if (name === 'prepare_reschedule' && ticket && intake && !intake.previousVersion) {
+      return { status: 'draft_in_progress', message: 'There is an unsaved new ticket draft. For a time choice continue preparing that draft. '
+        + 'If the caller asked to reschedule ' + ticket.id + ', ask whether to keep the draft or discard it to work on that ticket. Wait for the answer.' };
+    }
     const previous = name === 'prepare_reschedule' ? ticket : undefined;
     const current = previous ? (intake?.id === previous.id ? intake : undefined) : (intake?.previousVersion ? undefined : intake);
     const description = previous?.issue ?? (issue || current?.issue || '');

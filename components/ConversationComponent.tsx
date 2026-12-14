@@ -46,7 +46,7 @@ import { createTranscriptCitations } from '@/lib/transcript-citations';
 import { lookupDocumentationIssue } from '@/lib/documentation-issue';
 import type { DocumentState } from '@/lib/support-tools';
 import { createSupportClient, BUSINESS_RESULT } from '@/lib/support-client';
-import { readLocalCall } from '@/lib/support-tools';
+import { draftReviewForModel, readLocalCall } from '@/lib/support-tools';
 import {
   documentationKey, documentationSourceContext, documentedCallSummary, findDocumentedCall, findProductOverview, DOC_RESULT_PREFIX, readSupportDecision,
   resolveGroundedSources, speakableDocumentationText, type DocumentationResult,
@@ -498,6 +498,7 @@ export default function ConversationComponent({
               }
               return;
             }
+            const review = draftReviewForModel(entry.result, 'local');
             pendingBusinessReply = true;
             const record = entry.result.ticket;
             handoffReceipt = entry.call.name === 'escalate_ticket' && entry.result.status === 'saved' && record?.handoff
@@ -508,13 +509,12 @@ export default function ConversationComponent({
             const { operations: _operations, notices: _notices, ...ticket } = entry.result.ticket ?? {};
             await ai.think(agentUID, {
               text: BUSINESS_RESULT + JSON.stringify({ operation: entry.operation, tool: entry.call.name,
-                ...entry.result, callerRequest: round?.callerText,
-                instruction: entry.result.status === 'profile'
+                ...(review ?? entry.result), callerRequest: round?.callerText,
+                instruction: review?.instruction ?? (entry.result.status === 'profile'
                   ? 'Customer identified. Continue the caller request now. For a person, call escalate_ticket with the reason and summary. An unrelated historical ticket is not the current issue.'
-                  : entry.result.status === 'review' ? 'Read back the draft. Mention a follow-up time only when followUpScheduled is true. Ask for confirmation, then wait for a new caller turn.'
-                  : 'Answer the caller with this result. For a successful handoff describe the simulated queue, ticket number and summary. Do not imply that a real person will respond. Do not repeat a completed tool call.',
+                  : 'Answer the caller with this result. For a successful handoff describe the simulated queue, ticket number and summary. Do not imply that a real person will respond. Do not repeat a completed tool call.'),
                 ticket: entry.result.ticket ? ticket : undefined,
-                history: entry.result.history?.slice(0, 12).map(t => ({ id: t.id, issue: t.issue, status: t.status })) }),
+                history: review ? undefined : entry.result.history?.slice(0, 12).map(t => ({ id: t.id, issue: t.issue, status: t.status })) }),
               onListeningAction: ThinkListeningAction.APPEND, onThinkingAction: ThinkThinkingAction.INTERRUPT,
               onSpeakingAction: ThinkSpeakingAction.INTERRUPT,
             });

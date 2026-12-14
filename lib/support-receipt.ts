@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { unstable_cache } from 'next/cache';
-import type { ToolCall, ToolResult } from './support-tools';
+import { draftReviewForModel, type ToolCall, type ToolResult } from './support-tools';
 
 // Only ciphertext is shared between callback instances. Ticket storage remains in the browser.
 const receiptKey = (request: string) => createHmac('sha256', process.env.NEXT_AGORA_APP_CERTIFICATE!)
@@ -51,8 +51,11 @@ export async function waitForReceipt(request: string, deadline: number, call: To
           message: 'No window selected yet. Offer two dated options from offeredWindows and wait for the caller to choose.',
           onSelection: { tool, arguments: { ...(previousVersion ? { ticketId: id } : { summary: issue, priority, note }),
             followUpMode: 'selected', followUp: 'Copy the chosen id from offeredWindows.' } },
-          instruction: 'Once the caller chooses, call onSelection.tool with the selected window. Only a review result permits asking to save.' };
+          instruction: 'When the caller names an offered day or time, immediately invoke ' + tool
+            + ' with the matching id in followUp. If the caller has already chosen, do this now. Wait for the review response before asking to save.' };
       }
+      const review = draftReviewForModel(result, 'hosted');
+      if (review) return review;
       const ticket = result.ticket;
       if ((result.status === 'ready_to_save' || result.status === 'saved') && call.name === 'escalate_ticket' && ticket?.handoff) {
         return { status: 'saved', ticketId: ticket.id, simulated: true, humanContacted: false,
