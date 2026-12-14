@@ -26,7 +26,6 @@ import {
 } from 'agora-agent-client-toolkit';
 import { VoiceDock } from './agent-ui/voice-dock';
 import type { VoiceState } from './status';
-import { DEFAULT_AGENT_UID } from '@/lib/agora';
 import {
   getCurrentInProgressMessage,
   getMessageList,
@@ -46,7 +45,8 @@ import { createTranscriptCitations } from '@/lib/transcript-citations';
 import { lookupDocumentationIssue } from '@/lib/documentation-issue';
 import type { DocumentState } from '@/lib/support-tools';
 import { createSupportClient, BUSINESS_RESULT } from '@/lib/support-client';
-import { draftReviewForModel, readLocalCall } from '@/lib/support-tools';
+import { supportResultForModel } from '@/lib/support-model-result';
+import { readLocalCall } from '@/lib/support-tools';
 import {
   documentationKey, documentationSourceContext, documentedCallSummary, findDocumentedCall, findProductOverview, DOC_RESULT_PREFIX, readSupportDecision,
   resolveGroundedSources, speakableDocumentationText, type DocumentationResult,
@@ -137,7 +137,7 @@ export default function ConversationComponent({
   // Tracks granular RTC connection state for the status dot.
   // Agora states: DISCONNECTED | CONNECTING | CONNECTED | DISCONNECTING | RECONNECTING
   const [connectionState, setConnectionState] = useState<string>('CONNECTING');
-  const agentUID = String(DEFAULT_AGENT_UID);
+  const agentUID = agoraData.agentUid ?? '';
   const [joinedUID, setJoinedUID] = useState<UID>(0);
 
   // Transcript + agent state — managed with AgoraVoiceAI (see effect below).
@@ -486,7 +486,7 @@ export default function ConversationComponent({
         }
         let callerTurn = '';
         let pendingBusinessReply = false;
-        let handoffReceipt: string | undefined;
+        let savedReceipt: string | undefined;
         const receive = createSupportClient({
           storage: window.localStorage, identity: getIdentity, uid: agoraData.uid, channel: agoraData.channel,
           active: () => !cancelled, callerTurn: () => callerTurn, callerText: () => callerText, display: onToolActivity,
@@ -498,23 +498,17 @@ export default function ConversationComponent({
               }
               return;
             }
-            const review = draftReviewForModel(entry.result, 'local');
+            const result = supportResultForModel(entry.call, entry.result, 'local');
             pendingBusinessReply = true;
-            const record = entry.result.ticket;
-            handoffReceipt = entry.call.name === 'escalate_ticket' && entry.result.status === 'saved' && record?.handoff
-              ? 'Your demo ticket ' + record.id + ' was assigned to the simulated ' + record.handoff.queue
-                + ' queue. Handoff summary: ' + record.handoff.summary + ' You can see the message in the simulated outbox.'
-              : undefined;
+            savedReceipt = result.status === 'saved' ? result.message : undefined;
             // Expose the durable outcome to the model only after local persistence.
-            const { operations: _operations, notices: _notices, ...ticket } = entry.result.ticket ?? {};
             await ai.think(agentUID, {
               text: BUSINESS_RESULT + JSON.stringify({ operation: entry.operation, tool: entry.call.name,
-                ...(review ?? entry.result), callerRequest: round?.callerText,
-                instruction: review?.instruction ?? (entry.result.status === 'profile'
+                callerRequest: round?.callerText,
+                instruction: result.status === 'profile'
                   ? 'Customer identified. Continue the caller request now. For a person, call escalate_ticket with the reason and summary. An unrelated historical ticket is not the current issue.'
-                  : 'Answer the caller with this result. For a successful handoff describe the simulated queue, ticket number and summary. Do not imply that a real person will respond. Do not repeat a completed tool call.'),
-                ticket: entry.result.ticket ? ticket : undefined,
-                history: review ? undefined : entry.result.history?.slice(0, 12).map(t => ({ id: t.id, issue: t.issue, status: t.status })) }),
+                  : 'Answer the caller with this result. Do not repeat a completed tool call.',
+                ...result }),
               onListeningAction: ThinkListeningAction.APPEND, onThinkingAction: ThinkThinkingAction.INTERRUPT,
               onSpeakingAction: ThinkSpeakingAction.INTERRUPT,
             });
@@ -566,6 +560,7 @@ export default function ConversationComponent({
               lookupController?.abort();
               lookupController = undefined;
               pendingBusinessReply = false;
+              savedReceipt = undefined;
               round = { callerText: item.text, documents: new Map() };
             } else {
               if (item.text.trimStart().startsWith('{')) {
@@ -594,8 +589,8 @@ export default function ConversationComponent({
               if (pendingBusinessReply && (decision.action === 'reply' || decision.action === 'ask')) {
                 pendingBusinessReply = false;
                 finishRound();
-                const reply = handoffReceipt ?? decision.text;
-                handoffReceipt = undefined;
+                const reply = savedReceipt ?? decision.text;
+                savedReceipt = undefined;
                 if (reply) void speak(reply).catch(() => {});
                 continue;
               }

@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { unstable_cache } from 'next/cache';
-import { draftReviewForModel, type ToolCall, type ToolResult } from './support-tools';
+import { supportResultForModel } from './support-model-result';
+import type { ToolCall, ToolResult } from './support-tools';
 
 // Only ciphertext is shared between callback instances. Ticket storage remains in the browser.
 const receiptKey = (request: string) => createHmac('sha256', process.env.NEXT_AGORA_APP_CERTIFICATE!)
@@ -44,32 +45,9 @@ export async function waitForReceipt(request: string, deadline: number, call: To
     if (receipt) {
       if (receipt.failed) return { status: 'error', message: 'The browser could not save the ticket. Check storage and retry.' };
       const result = readResult(request, receipt.sealed);
-      if (result.status === 'choose_window' && result.pendingWindow) {
-        const { previousVersion, id, issue, priority, note, offeredWindows } = result.pendingWindow;
-        const tool = previousVersion ? 'prepare_reschedule' : 'prepare_new_ticket';
-        return { status: 'choose_window', offeredWindows: offeredWindows.map(({ id, label }) => ({ id, label })),
-          message: 'No window selected yet. Offer two dated options from offeredWindows and wait for the caller to choose.',
-          onSelection: { tool, arguments: { ...(previousVersion ? { ticketId: id } : { summary: issue, priority, note }),
-            followUpMode: 'selected', followUp: 'Copy the chosen id from offeredWindows.' } },
-          instruction: 'When the caller names an offered day or time, immediately invoke ' + tool
-            + ' with the matching id in followUp. If the caller has already chosen, do this now. Wait for the review response before asking to save.' };
-      }
-      const review = draftReviewForModel(result, 'hosted');
-      if (review) return review;
-      const ticket = result.ticket;
-      if ((result.status === 'ready_to_save' || result.status === 'saved') && call.name === 'escalate_ticket' && ticket?.handoff) {
-        return { status: 'saved', ticketId: ticket.id, simulated: true, humanContacted: false,
-          // A later operation may have changed the queue or summary before this replay.
-          message: result.status === 'saved' ? 'The simulated handoff for demo ticket ' + ticket.id + ' was already recorded. No human agent was contacted.'
-            : 'Demo ticket ' + ticket.id + ' was recorded in the simulated ' + ticket.handoff.queue
-            + ' queue. No human agent was contacted. Summary: ' + ticket.handoff.summary,
-          instruction: 'Read the message to the caller and finish.' };
-      }
-      if (result.status !== 'ready_to_save') return result;
-      if (call.name === 'update_ticket' && !call.arguments.draftId && call.arguments.status && ticket?.status) {
-        return { ...result, status: 'saved', message: 'Demo ticket ' + ticket.id + ' is now ' + ticket.status + '.' };
-      }
-      return { ...result, status: 'saved', message: 'Saved in this browser.' };
+      // Only a successful browser acknowledgment turns a validated receipt into a save.
+      if (result.status === 'ready_to_save') result.status = 'saved';
+      return supportResultForModel(call, result, 'hosted');
     }
     await Promise.race([delay(250), expired]);
   }

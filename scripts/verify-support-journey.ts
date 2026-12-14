@@ -119,7 +119,7 @@ async function run() {
   draft=(await call('prepare_reschedule',{ticketId:opened.id,followUp:'next'})).draft!;
   assert.notEqual(draft.startsAt,originalWindow);
   const moved=(await call('update_ticket',{ticketId:opened.id,draftId:draft.id,confirmed:true})).ticket!;
-  assert.equal(hasScheduledFollowUp(moved),true);
+  assert.ok(hasScheduledFollowUp(moved));
   assert.equal(moved.startsAt,draft.startsAt); assert.ok(calendarUrl(moved).includes('calendar.google.com')); assert.deepEqual(moved.handoff,escalated.handoff);
   receive = client();
   assert.ok((await call('lookup_customer')).history?.some(t=>t.id===opened.id));
@@ -165,6 +165,6 @@ async function run() {
   const n=acks.length;
   await call('lookup_customer');
   assert.equal(acks.length,n);
-  console.log('Support journey passed: all 9 tools, confirmation/cancellation, history isolation, saved notes, priority, status, handoff, outbox, legacy reschedule, storage failure, replay, signed delivery, expiry and session teardown.');
+  console.log('Support journey passed: ticket tools, confirmation/cancellation, history isolation, saved notes, priority, status, handoff, outbox, legacy reschedule, storage failure, replay, signed delivery, expiry and session teardown.');
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

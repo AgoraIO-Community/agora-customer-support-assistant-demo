@@ -1,4 +1,4 @@
-import { addsTicketDetail, availableWindows, createReceipt, describeWindow, hasScheduledFollowUp, isSupportCase, type SupportCase } from './support-cases';
+import { addsTicketDetail, availableWindows, requestedWindow, createReceipt, describeWindow, hasScheduledFollowUp, isSupportCase, type SupportCase } from './support-cases';
 
 export const seedCustomers = [
   { id: 'sample-alex', name: 'Alex Morgan', email: 'alex@example.com', plan: 'Developer', historyId: 'CS-104201' },
@@ -15,7 +15,10 @@ export function findSampleCustomer(identity?: Identity) {
 
 type Intake = { id: string; customerId: string; issue: string; note: string; priority: Priority; previousVersion?: string };
 type OfferedWindow = { id: string; startsAt: string; label: string };
-export type Draft = Intake & { startsAt: string; followUpScheduled: boolean; offeredWindows?: OfferedWindow[] };
+export type Draft = Intake & { offeredWindows?: OfferedWindow[] } & (
+  | { followUpScheduled: true; startsAt: string }
+  | { followUpScheduled: false; startsAt?: never }
+);
 export type PendingWindow = Intake & { offeredWindows: OfferedWindow[] };
 export const followUpModes = ['none', 'next_available', 'selected'] as const;
 type Priority = NonNullable<SupportCase['priority']>;
@@ -23,6 +26,7 @@ export const queues = ['Technical Support', 'Account Support', 'Customer Care'] 
 export const toolFields = {
   lookup_customer: [],
   prepare_ticket: ['summary', 'note', 'priority', 'followUpMode', 'followUp'],
+  select_follow_up_window: ['windowId'],
   review_ticket: [],
   cancel_draft: [],
   create_ticket: ['draftId', 'confirmed'],
@@ -35,7 +39,8 @@ export const descriptions: Record<ToolName, string> = {
   search_documentation: 'Search official Agora documentation for product questions, troubleshooting, SDK requirements or how to do something. No customer or ticket is needed.',
   cite_documentation: 'Verify a source number and verbatim excerpt supporting the spoken answer. After verification say the returned answer to the caller.',
   lookup_customer: 'Only for a customer record or ticket operation. Load the fictional name/email selected on the page, profile and history. No identity arguments.',
-  prepare_ticket: 'Draft a new ticket, revise it, or apply a time choice to the current new ticket. When the caller answers with an offered day, call this tool with that window id before asking for confirmation. For changes to an existing ticket use update_ticket. The selected fictional profile is loaded automatically. Summarize the support problem in summary. Put the time request in the follow-up fields. Do not ask for an optional field. Read back the review and wait for the next caller turn.',
+  prepare_ticket: 'Prepare or edit an unsaved ticket. Include only the support problem in summary. Keep scheduling in the follow-up fields. Read the review and wait for confirmation.',
+  select_follow_up_window: 'Apply an offered window ID to the current draft. Read the new proposal and wait for a separate confirmation.',
   review_ticket: 'Show the pending draft and follow-up time without changing or confirming it.',
   cancel_draft: 'Discard the current draft only when the caller explicitly asks to discard it or agrees to the discard question. Looking up or mentioning another ticket keeps the draft.',
   create_ticket: 'Save the exact reviewed draft only after explicit confirmation.',
@@ -60,9 +65,10 @@ export const help: Record<string, string> = {
   answer: 'One or two short spoken sentences supported by the quote.',
   ticketId: 'CS- followed by six digits. For escalation only, empty if there is no current ticket.',
   draftId: 'ID from the latest reviewed draft. Empty for a direct note, priority or status update.',
-  followUpMode: 'Use none for no follow-up, next_available for the earliest available window, or selected for a particular window.',
-  followUp: 'For selected, copy the id of the offered window the caller chose. If no window has been offered, leave empty to get choices. Otherwise leave empty.',
-  note: 'Only include a new observation, attempted check or result that adds information to the issue. Leave empty for a restatement of the request.', summary: 'Short issue or conversation summary including checks and findings.',
+  followUpMode: 'Use none by default on a new ticket, next_available for the earliest requested window, or selected to check a specific date or get choices.',
+  followUp: 'For selected, give the requested Eastern date (YYYY-MM-DD) or date and time (YYYY-MM-DDTHH:mm). Leave empty to ask for choices or for other modes.',
+  windowId: 'Copy the exact ID of the chosen window from offeredWindows.',
+  note: 'Only include a new observation, attempted check or result that adds information to the issue. Leave empty for a restatement of the request.', summary: 'Support problem, checks and findings only. Exclude follow-up requests and appointments.',
   reason: 'Why the caller needs human help.', confirmed: 'True only after caller confirmed the readback.',
 };
 const argumentNames = [...new Set(Object.values(toolFields).flat())];
@@ -98,6 +104,7 @@ export type ToolName = keyof typeof hostedToolFields;
 export type ToolCall = { name: ToolName; arguments: Record<string, unknown> };
 export type ToolResult = {
   status: 'profile' | 'review' | 'cancelled' | 'found' | 'ready_to_save' | 'save_unconfirmed' | 'saved' | 'identity_needed' | 'error' | 'evidence' | 'cited' | 'no_match' | 'unavailable' | 'awaiting_confirmation' | 'choose_window' | 'draft_in_progress';
+  replayed?: boolean;
   pendingWindow?: PendingWindow;
   documentation?: DocumentState;
   evidence?: ReturnType<typeof import('./support-documentation').documentationSourceContext>[];
@@ -105,29 +112,6 @@ export type ToolResult = {
   snippet?: string;
   message: string; customer?: Customer; history?: SupportCase[]; ticket?: SupportCase; draft?: Draft | null;
 };
-// Only the browser retains the working draft. Both voice transports receive this readback.
-export function draftReviewForModel(result: ToolResult, transport: 'hosted' | 'local') {
-  const { status, draft } = result;
-  if (!draft || (status !== 'review' && status !== 'awaiting_confirmation')) return;
-  const proposedWindow = draft.followUpScheduled ? describeWindow(draft.startsAt) : undefined;
-  const issue = draft.issue.replace(/[.!?]+$/, '');
-  let message = `Your draft is about ${issue}. Should I save this ticket?`;
-  if (proposedWindow) {
-    message = draft.previousVersion
-      ? `The change to ticket ${draft.id} is pending. Would you like me to set the follow-up to ${proposedWindow}?`
-      : `Your follow-up is not booked yet. Would you like me to book ${proposedWindow} and save the ticket about ${issue}?`;
-  }
-  return {
-    status, saved: false, draftId: draft.id, ...(draft.previousVersion ? { ticketId: draft.id } : {}),
-    onConfirmation: draft.previousVersion
-      ? { tool: transport === 'hosted' ? 'confirm_reschedule' : 'update_ticket', arguments: { ticketId: draft.id, draftId: draft.id, confirmed: true } }
-      : { tool: 'create_ticket', arguments: { draftId: draft.id, confirmed: true } },
-    issue: draft.issue, priority: draft.priority, note: draft.note,
-    ...(proposedWindow ? { proposedWindow: { startsAt: draft.startsAt, label: proposedWindow } } : {}),
-    message,
-    instruction: 'Speak the message verbatim and wait. After the caller confirms on a later turn, invoke onConfirmation.tool with its arguments.',
-  };
-}
 
 export type DocumentState = {
   documents: import('./support-documentation').SupportDocument[];
@@ -169,16 +153,15 @@ function validIntake(d: Intake | undefined, customer: Customer): d is Intake {
     && ['low','normal','high'].includes(d.priority);
 }
 
-function requestWindow(intake: Intake, windows: string[]): ToolResult {
+function requestWindow(intake: Intake, windows: string[], unavailable = false): ToolResult {
   const { id, customerId, issue, note, priority, previousVersion } = intake;
   const pendingWindow = { id, customerId, issue, note, priority, previousVersion,
     offeredWindows: windows.map(startsAt => ({
       // The demo offers one two-hour window per business day.
       id: 'window-' + startsAt.slice(0, 10), startsAt, label: describeWindow(startsAt),
     })) };
-  const action = previousVersion ? 'prepare_reschedule' : 'prepare_ticket';
   return { status: 'choose_window', draft: null, pendingWindow,
-    message: 'No selected window yet. Offer two dated choices, then wait. When the caller chooses, call ' + action + ' with followUpMode selected and the chosen window id in followUp.' };
+    message: unavailable ? 'That window is unavailable.' : 'No window selected.' };
 }
 
 export function executeSupportTool(call: ToolCall, ctx: ToolContext, operation: string, now = new Date()): ToolResult {
@@ -208,7 +191,9 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
   customer: Customer, history: SupportCase[], legacy?: SupportCase): ToolResult {
   const { name, arguments: a } = call;
   const str = (key: string) => typeof a[key] === 'string' ? (a[key] as string).trim() : '';
-  const draft = validIntake(ctx.draft, customer) && typeof ctx.draft.startsAt === 'string' ? ctx.draft : undefined;
+  const draft = validIntake(ctx.draft, customer) && (ctx.draft.followUpScheduled === true
+    ? typeof ctx.draft.startsAt === 'string' : ctx.draft.followUpScheduled === false && !ctx.draft.previousVersion)
+    ? ctx.draft : undefined;
   const pending = validIntake(ctx.pendingWindow, customer) && Array.isArray(ctx.pendingWindow.offeredWindows) ? ctx.pendingWindow : undefined;
   const windows = availableWindows(now);
   const choicesFor = (previous?: SupportCase) => previous && hasScheduledFollowUp(previous)
@@ -217,19 +202,20 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
   const original = intake?.previousVersion
     ? history.find(t => t.id === intake.id) ?? ctx.tickets.find(t => !t.customerId && t.id === intake.id)
     : undefined;
-  if (intake && ctx.callerTurn && ctx.callerTurn === ctx.reviewedTurn &&
-      ['prepare_ticket', 'prepare_reschedule', 'create_ticket', 'cancel_draft', 'update_ticket'].includes(name)) {
+  if (draft && pending) return toolError('Review one draft at a time.');
+  if (intake && ctx.callerTurn !== undefined && (!ctx.callerTurn || ctx.callerTurn === ctx.reviewedTurn) &&
+      ['prepare_ticket', 'prepare_reschedule', 'select_follow_up_window', 'create_ticket', 'cancel_draft', 'update_ticket'].includes(name)) {
     if (pending) return requestWindow(pending, choicesFor(original));
     return { status: 'awaiting_confirmation', message: 'The caller has not spoken since the draft was prepared. Read back the existing draft and wait for their next turn.', draft };
   }
   const targetId = str('ticketId');
   const ticket = history.find(t => t.id === targetId) ?? legacy;
   const replay = history.find(t => t.operations?.includes(operation));
-  if (replay) return { status: 'saved', message: 'This operation was already saved.', ticket: replay };
+  if (replay) return { status: 'saved', replayed: true, message: 'This operation was already saved.', ticket: replay };
   const fail = toolError;
   if (name === 'cancel_draft') return { status: 'cancelled', draft: null, message: 'Draft cancelled.' };
   if (name === 'review_ticket' && pending) return requestWindow(pending, choicesFor(original));
-  if (name === 'review_ticket' && draft?.followUpScheduled && !windows.includes(draft.startsAt)) return requestWindow(draft, choicesFor(original));
+  if (name === 'review_ticket' && draft?.followUpScheduled && !windows.includes(draft.startsAt)) return requestWindow(draft, choicesFor(original), true);
   if (name === 'review_ticket') return draft ? { status: 'review', draft, message: draft.followUpScheduled ? describeWindow(draft.startsAt) : 'Pending ticket draft.' } : fail('No pending draft.');
   if (name === 'get_ticket') return ticket ? { status: 'found', ticket, message: hasScheduledFollowUp(ticket) ? describeWindow(ticket.startsAt) : 'Ticket found.' } : fail('Ticket not found.');
   const priority = str('priority');
@@ -244,56 +230,69 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
   };
   const issue = str('summary');
   const note = str('note');
+  const propose = (details: Intake, start: string | undefined, previous?: SupportCase): ToolResult => {
+    const choices = choicesFor(previous);
+    if (!start || !choices.includes(start)) return requestWindow(details, choices, true);
+    return { status: 'review', draft: { ...details, followUpScheduled: true, startsAt: start },
+      message: 'Read back the proposed window and ask whether to save: ' + describeWindow(start) };
+  };
+  const selectWindow = (id: string, legacy = false): ToolResult => {
+    if (!intake?.offeredWindows) return fail('No windows have been offered for this draft.');
+    if (intake.previousVersion && original?.updatedAt !== intake.previousVersion) return fail('Ticket changed. Review it again.');
+    const offered = intake.offeredWindows;
+    const match = offered.find(w => w.id === id || (legacy && w.startsAt === id));
+    const start = match?.startsAt ?? (legacy ? requestedWindow(offered.map(w => w.startsAt), id) : undefined);
+    return propose(intake, start, original);
+  };
+  if (name === 'select_follow_up_window') return selectWindow(str('windowId'));
   if (name === 'prepare_ticket' || name === 'prepare_reschedule') {
     if (name === 'prepare_reschedule' && !ticket) return fail('Use a saved ticket number for rescheduling. Continue new-ticket intake with the new-ticket tool.');
-    if (name === 'prepare_reschedule' && ticket && intake && !intake.previousVersion) {
-      return { status: 'draft_in_progress', message: 'There is an unsaved new ticket draft. For a time choice continue preparing that draft. '
-        + 'If the caller asked to reschedule ' + ticket.id + ', ask whether to keep the draft or discard it to work on that ticket. Wait for the answer.' };
-    }
     const previous = name === 'prepare_reschedule' ? ticket : undefined;
-    const current = previous ? (intake?.id === previous.id ? intake : undefined) : (intake?.previousVersion ? undefined : intake);
-    const description = previous?.issue ?? (issue || current?.issue || '');
-    const detail = note || current?.note || '';
-    const details = { id: previous?.id ?? current?.id ?? makeId(), customerId: customer.id, issue: description,
-      note: addsTicketDetail(description, detail) ? detail : '', priority: (priority || current?.priority || previous?.priority || 'normal') as Priority,
+    if (intake && (intake.previousVersion ? previous?.id !== intake.id : Boolean(previous))) {
+      return { status: 'draft_in_progress', message: 'An unsaved draft is still open. Ask whether to keep it or discard it '
+        + (previous ? 'to reschedule ' + previous.id : 'to start a new ticket')
+        + '. Only on explicit discard call cancel_draft first, then ' + (previous ? 'prepare_reschedule for ' + previous.id : 'start the new ticket') + '.' };
+    }
+    const requested = str('followUp');
+    const mode = str('followUpMode');
+    // In-flight sessions can still select with a preparation call. Never re-collect issue fields on selection.
+    if (mode === 'selected' && intake?.offeredWindows && requested) return selectWindow(requested, true);
+    const description = previous?.issue ?? (issue || intake?.issue || '');
+    const detail = note || intake?.note || '';
+    const details = { id: previous?.id ?? intake?.id ?? makeId(), customerId: customer.id, issue: description,
+      note: addsTicketDetail(description, detail) ? detail : '', priority: (priority || intake?.priority || previous?.priority || 'normal') as Priority,
       previousVersion: previous?.updatedAt };
     if (!validIntake(details, customer)) return fail('Provide a short issue description and note.');
     const choices = choicesFor(previous);
-    const requested = str('followUp');
-    const mode = str('followUpMode');
-    const reviewed = current && 'startsAt' in current ? current : undefined;
-    let start: string | undefined;
-    let scheduled = true;
-    if (!mode) {
-      // In-flight older sessions send an empty value, "next", or an ISO timestamp.
-      start = requested === 'next' ? choices.find(w => w > (reviewed?.startsAt ?? previous?.startsAt ?? ''))
-        : requested || reviewed?.startsAt || choices.find(w => w !== previous?.startsAt);
-      scheduled = Boolean(previous || requested || reviewed?.followUpScheduled);
-      if (current === pending && pending && !requested) return requestWindow(details, choices);
-    } else if (mode === 'none' && !previous) {
-      start = windows[0]; // Ordinary receipts retain their legacy timestamp field.
-      scheduled = false;
-    } else if (mode === 'next_available') {
-      start = choices[0];
-    } else if (mode === 'selected') {
-      const alreadyReviewed = reviewed?.followUpScheduled && requested === reviewed.startsAt;
-      const offered = current?.offeredWindows?.find(w => w.id === requested || w.startsAt === requested);
-      start = offered?.startsAt ?? (alreadyReviewed ? requested : undefined);
+    if (mode && mode !== 'selected' && requested) return fail('Only a specific time request can include a followUp value.');
+    if (mode === 'none' && previous) return fail('Choose a different follow-up window for a reschedule.');
+    if (mode === 'none' || (!mode && !requested && !previous && !pending && !draft?.followUpScheduled)) {
+      return { status: 'review', draft: { ...details, followUpScheduled: false }, message: 'Read back the ticket draft for confirmation.' };
     }
-    if (!start || !choices.includes(start)) return requestWindow(details, choices);
-    const next: Draft = { ...details, startsAt: start, followUpScheduled: scheduled, offeredWindows: current?.offeredWindows };
-    return { status: 'review', draft: next, message: next.followUpScheduled ? 'Read back the issue and proposed window, then ask whether to save: ' + describeWindow(start) : 'Read back the ticket draft for confirmation.' };
+    if (mode === 'next_available') return propose(details, choices[0], previous);
+    if (mode === 'selected') {
+      if (!requested) return requestWindow(details, choices);
+      return propose(details, requestedWindow(choices, requested), previous);
+    }
+    if (mode) return fail('Unknown follow-up mode.');
+    if (pending && !requested) return requestWindow(details, choices);
+    // Older clients used "next" or a UTC timestamp without a mode.
+    const start = requested === 'next' ? choices.find(w => w > (draft?.startsAt ?? previous?.startsAt ?? ''))
+      : requested || draft?.startsAt || choices[0];
+    return propose(details, start, previous);
   }
   const at = now.toISOString();
   let record: SupportCase;
   if (name === 'create_ticket' || (name === 'update_ticket' && str('draftId'))) {
-    if (!draft || str('draftId') !== draft.id || a.confirmed !== true) return fail(pending ? 'There is no reviewed draft. Use the preparation tool from the window choices with the selected window id before requesting confirmation.' : 'A reviewed draft and caller confirmation are required.');
+    if (!draft || str('draftId') !== draft.id || a.confirmed !== true) return fail(pending ? 'Choose an offered window with select_follow_up_window before asking for confirmation.' : 'A reviewed draft and caller confirmation are required.');
     const prev = draft.previousVersion ? ticket : undefined;
     if (name === 'update_ticket' ? (!prev || prev.id !== draft.id || prev.updatedAt !== draft.previousVersion)
       : (draft.previousVersion || ctx.tickets.some(t => t.id === draft.id))) return fail('Ticket changed. Review it again.');
-    if (draft.followUpScheduled && !windows.includes(draft.startsAt)) return requestWindow(draft, choicesFor(prev));
-    const receipt = createReceipt({ id: draft.id, issue: draft.issue, steps: prev?.steps ?? (draft.note ? [draft.note] : []),
-      context: prev?.context, startsAt: draft.followUpScheduled ? draft.startsAt : windows[0], previous: prev }, now);
+    if (draft.followUpScheduled && !windows.includes(draft.startsAt)) return requestWindow(draft, choicesFor(prev), true);
+    const fields = { id: draft.id, issue: draft.issue, steps: prev?.steps ?? (draft.note ? [draft.note] : []) };
+    const receipt = draft.followUpScheduled
+      ? createReceipt({ ...fields, context: prev?.context, startsAt: draft.startsAt, previous: prev }, now)
+      : { ...fields, createdAt: at, updatedAt: at };
     if (!receipt) return fail('Review the follow-up window again.');
     record = { ...prev, ...receipt, followUpScheduled: draft.followUpScheduled, customerId: customer.id, priority: draft.priority, status: prev?.status ?? 'open' };
   } else if (name === 'update_ticket') {
@@ -304,8 +303,7 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
     const queue = queues.find(q => q === str('queue'));
     if (targetId && !ticket) return fail('Ticket not found. Check the ticket number.');
     if (!queue || !issue || !str('reason')) return fail('Provide a valid queue, reason and summary.');
-    const receipt = ticket ?? createReceipt({ id: makeId(), issue, steps: [], startsAt: windows[0] }, now);
-    if (!receipt) return fail('Could not prepare the handoff.');
+    const receipt: SupportCase = ticket ?? { id: makeId(), issue, steps: [], createdAt: at, updatedAt: at };
     record = { ...receipt, followUpScheduled: !!ticket && hasScheduledFollowUp(ticket), customerId: customer.id, priority: receipt.priority ?? 'normal', status: 'open', updatedAt: at,
       handoff: { queue, reason: str('reason'), summary: issue } };
   }
@@ -315,5 +313,5 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
       text: name === 'create_ticket' ? record.id + ' opened: ' + record.issue : record.id + ' assigned to ' + record.handoff!.queue + ': ' + issue }];
   }
   return { status: 'ready_to_save', message: 'Receipt validated. Browser storage confirmation required.', ticket: record,
-    ...(draft?.id === record.id ? { draft: null } : {}) };
+    ...(draft?.id === record.id && str('draftId') ? { draft: null } : {}) };
 }

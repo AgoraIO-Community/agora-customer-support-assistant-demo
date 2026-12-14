@@ -4,6 +4,7 @@ import { POST as execute } from '../app/api/support/execute/route';
 import { createSupportClient, SAMPLE_IDENTITY, type Activity } from '../lib/support-client';
 import { availableWindows, readSupportCases, SUPPORT_STORAGE_KEY } from '../lib/support-cases';
 import { signSupport } from '../lib/support-dispatch';
+import { supportResultForModel } from '../lib/support-model-result';
 import { waitForReceipt } from '../lib/support-receipt';
 import { executeSupportTool, seedCustomers, seedHistory, type ToolCall, type ToolResult } from '../lib/support-tools';
 
@@ -33,7 +34,8 @@ function hostedSession(initialRecords: string, callerTurn?: () => string, caller
       return Response.json({ acknowledged: true });
     },
   });
-  async function invoke(call: ToolCall, operation: string = crypto.randomUUID()): Promise<Omit<ToolResult, 'status'> & {
+  async function invoke(call: ToolCall, operation: string = crypto.randomUUID()): Promise<Omit<ToolResult, 'status' | 'ticket' | 'history'> & {
+    ticket?: Partial<NonNullable<ToolResult['ticket']>>;
     status: string; saved?: boolean; draftId?: string; issue?: string; ticketId?: string; proposedWindow?: { startsAt: string; label: string };
     offeredWindows?: { id: string; label: string }[];
     onSelection?: { tool: string; arguments: Record<string, unknown> };
@@ -265,8 +267,8 @@ test('an unavailable selection keeps new-ticket intake until a reviewed window i
     invoke({ name: 'prepare_ticket', arguments: { summary: issue, followUpMode, followUp } });
   const choice = await prepare('selected', 'not an offered slot', summary);
   assert.equal(choice.status, 'choose_window');
-  assert.equal(choice.onSelection?.tool, 'prepare_new_ticket');
-  assert.equal(choice.onSelection.arguments.summary, summary);
+  assert.equal(choice.onSelection?.tool, 'select_follow_up_window');
+  assert.deepEqual(Object.keys(choice.onSelection.arguments), ['windowId']);
   assert.equal(choice.draft, undefined);
   const { offeredWindows } = choice;
   assert.ok(offeredWindows);
@@ -280,7 +282,7 @@ test('an unavailable selection keeps new-ticket intake until a reviewed window i
   assert.match(wrongTool.message, /unsaved/i);
   const confirm = (draftId: string) => invoke({ name: 'create_ticket', arguments: { draftId, confirmed: true } }, 'confirmation');
   assert.equal((await confirm('')).status, 'error');
-  assert.equal((await invoke({ name: 'review_ticket', arguments: {} })).onSelection?.tool, 'prepare_new_ticket');
+  assert.equal((await invoke({ name: 'review_ticket', arguments: {} })).onSelection?.tool, 'select_follow_up_window');
   const review = await prepare('selected', chosen);
   assert.ok(review.draftId && review.proposedWindow);
   const id = review.draftId;
@@ -358,13 +360,14 @@ test('an ordinary ticket can schedule its first follow-up and later move the con
   turn = 'move';
   const move = (followUp: string) => invoke({ name: 'prepare_reschedule', arguments: { ticketId, followUpMode: 'selected', followUp } });
   const choice = await move(first.proposedWindow.startsAt);
-  assert.equal(choice.onSelection?.tool, 'prepare_reschedule');
-  assert.equal(choice.onSelection.arguments.ticketId, ticketId);
+  assert.equal(choice.onSelection?.tool, 'select_follow_up_window');
+  assert.deepEqual(Object.keys(choice.onSelection.arguments), ['windowId']);
   const choices = choice.offeredWindows;
   assert.ok(choices);
   assert.ok(choices.every(w => w.id !== 'window-' + first.proposedWindow!.startsAt.slice(0, 10)));
   turn = 'choose';
-  const revised = await move(choices[0].id);
+  const revised = await invoke({ name: 'select_follow_up_window', arguments: { windowId: choices[0].id } });
+  assert.equal(revised.ticketId, ticketId);
   const later = revised.proposedWindow?.startsAt;
   assert.ok(later);
   assert.equal('window-' + later.slice(0, 10), choices[0].id);
@@ -403,4 +406,124 @@ test('a lookup and a request to switch preserve one new draft until the caller d
   assert.equal((await invoke({ name: 'update_ticket', arguments: { ticketId: existing.id, draftId: review.draftId, confirmed: true } })).status, 'saved');
   assert.equal(writes(), 1);
   assert.deepEqual(readSupportCases(storage).map(t => [t.id, t.startsAt]), [[existing.id, review.proposedWindow.startsAt]]);
+});
+
+test('ordinary tickets never expose a placeholder window on save, lookup or profile', async () => {
+  let turn = 'open';
+  const { invoke, storage, writes } = hostedSession('[]', () => turn);
+  const review = await invoke({ name: 'prepare_ticket', arguments: { summary: 'Audio drops at 9 AM on Fridays.', followUpMode: 'none' } });
+  assert.equal(writes(), 0);
+  turn = 'confirm';
+  const saved = await invoke({ name: 'create_ticket', arguments: { draftId: review.draftId, confirmed: true } });
+  const [record] = readSupportCases(storage);
+  assert.equal(record.followUpScheduled, false);
+  assert.equal('startsAt' in record || 'endsAt' in record, false);
+  const found = await invoke({ name: 'get_ticket', arguments: { ticketId: record.id } });
+  const profile = await invoke({ name: 'lookup_customer', arguments: {} });
+  for (const response of [review, saved, found, profile]) {
+    assert.doesNotMatch(JSON.stringify(response), /startsAt|endsAt|createdAt|updatedAt|notices|operations/);
+  }
+  assert.match(found.message, /no follow-up/i);
+  assert.equal(found.ticket?.issue, 'Audio drops at 9 AM on Fridays.');
+  assert.ok(saved.message.split('.')[0].includes(record.id));
+  assert.equal(writes(), 1);
+});
+
+test('a scheduled save leads with the persisted number and the actual Eastern window', async () => {
+  let turn = 'earliest';
+  const { invoke, storage } = hostedSession('[]', () => turn);
+  const review = await invoke({ name: 'prepare_ticket', arguments: { summary: 'Missing audio', followUpMode: 'next_available' } });
+  turn = 'confirm';
+  const saved = await invoke({ name: 'create_ticket', arguments: { draftId: review.draftId, confirmed: true } });
+  const [record] = readSupportCases(storage);
+  assert.ok(saved.message.split('.')[0].includes(record.id));
+  assert.ok(saved.message.includes(review.proposedWindow!.label));
+});
+
+test('choosing a time cannot overwrite intake fields, even with a legacy selection call', async () => {
+  let turn = 'collect';
+  const { invoke, storage } = hostedSession('[]', () => turn);
+  const summary = 'The microphone cuts out every Saturday at 9 AM.';
+  const choice = await invoke({ name: 'prepare_ticket', arguments: {
+    summary, note: 'Wired headset tested.', priority: 'high', followUpMode: 'selected', followUp: '',
+  } });
+  turn = 'select';
+  const review = await invoke({ name: 'prepare_ticket', arguments: {
+    summary: 'A new summary including the proposed follow-up time.', priority: 'normal', note: 'A different note.',
+    followUpMode: 'selected', followUp: choice.offeredWindows![1].id,
+  } });
+  assert.equal(review.issue, summary);
+  turn = 'confirm';
+  await invoke({ name: 'create_ticket', arguments: { draftId: review.draftId, confirmed: true } });
+  const [saved] = readSupportCases(storage);
+  assert.equal(saved.priority, 'high');
+  assert.deepEqual(saved.steps, ['Wired headset tested.']);
+  assert.equal(saved.issue, summary);
+});
+
+test('pending reschedules survive a lookup and cannot silently switch to a different case or new issue', async () => {
+  const first = seedHistory(seedCustomers[0]);
+  const other = { ...first, id: 'CS-345678' };
+  let turn = 'reschedule';
+  const { invoke, writes } = hostedSession(JSON.stringify([first, other]), () => turn);
+  const prepare = (ticketId: string) => invoke({ name: 'prepare_reschedule', arguments: { ticketId, followUpMode: 'next_available' } });
+  const original = await prepare(first.id);
+  turn = 'lookup';
+  assert.equal((await invoke({ name: 'get_ticket', arguments: { ticketId: other.id } })).ticket?.id, other.id);
+  assert.equal((await prepare(other.id)).status, 'draft_in_progress');
+  assert.equal((await invoke({ name: 'prepare_ticket', arguments: { summary: 'New issue' } })).status, 'draft_in_progress');
+  const review = await invoke({ name: 'review_ticket', arguments: {} });
+  assert.equal(review.ticketId, first.id);
+  assert.deepEqual(review.proposedWindow, original.proposedWindow);
+  assert.equal(writes(), 0);
+});
+
+test('only valid Eastern service times reach review, and selection requires a later confirmation', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T12:00:00Z') });
+  let turn = 'request';
+  const { invoke, storage, writes } = hostedSession('[]', () => turn);
+  const prepare = (followUp: string) => invoke({ name: 'prepare_ticket',
+    arguments: { summary: 'Calls disconnect', followUpMode: 'selected', followUp } });
+  const select = (windowId: string) => invoke({ name: 'select_follow_up_window', arguments: { windowId } });
+  assert.equal((await select('window-2026-12-15')).status, 'error');
+  const options = await prepare('2026-12-19T09:00');
+  assert.equal(options.status, 'choose_window');
+  assert.match(options.message, /unavailable/i);
+  assert.ok(options.offeredWindows?.length);
+  assert.ok(options.offeredWindows.every(w => !/Saturday|Sunday/.test(w.label)));
+  for (const window of options.offeredWindows.slice(0, 2)) assert.ok(options.message.includes(window.label));
+  assert.equal((await select(options.offeredWindows[1].id)).status, 'choose_window');
+  turn = 'invalid choice';
+  assert.equal((await select('window-2026-12-19')).status, 'choose_window');
+  turn = 'valid choice';
+  const review = await select(options.offeredWindows[1].id);
+  assert.equal(review.proposedWindow?.startsAt, '2026-12-15T19:00:00.000Z');
+  const confirm = () => invoke({ name: 'create_ticket', arguments: { draftId: review.draftId, confirmed: true } });
+  assert.equal((await confirm()).status, 'awaiting_confirmation');
+  assert.equal(writes(), 0);
+  turn = 'save';
+  assert.equal((await confirm()).status, 'saved');
+  assert.equal(readSupportCases(storage)[0].startsAt, review.proposedWindow.startsAt);
+  turn = 'another incident';
+  assert.equal((await prepare('2026-12-16T14:00')).proposedWindow?.startsAt, '2026-12-16T19:00:00.000Z');
+  turn = 'wrong time';
+  assert.equal((await prepare('2026-12-16T09:00')).status, 'choose_window');
+  assert.equal(writes(), 1);
+});
+
+test('both transports hide legacy placeholders while retaining real appointments', () => {
+  const old = seedHistory(seedCustomers[0]);
+  const call: ToolCall = { name: 'get_ticket', arguments: { ticketId: old.id } };
+  for (const transport of ['hosted', 'local'] as const) {
+    for (const followUpScheduled of [false, undefined]) {
+      const result = executeSupportTool(call, { identity: SAMPLE_IDENTITY, tickets: [{ ...old, followUpScheduled }] }, 'read');
+      const reply = supportResultForModel(call, result, transport);
+      if (followUpScheduled === false) {
+        assert.doesNotMatch(JSON.stringify(reply), /startsAt|endsAt|Eastern/);
+        assert.match(reply.message, /no follow-up/i);
+      } else {
+        assert.match(reply.message, /Eastern/);
+      }
+    }
+  }
 });

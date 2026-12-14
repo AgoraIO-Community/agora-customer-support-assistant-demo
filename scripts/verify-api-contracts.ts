@@ -203,69 +203,34 @@ async function verifyInviteAgentValidation() {
 async function verifyInviteAgentSuccess() {
   const { POST: inviteAgent } = await import('../app/api/invite-agent/route');
   const originalCreateSession = Agent.prototype.createSession;
-  let capturedSessionConfig: {
-    channel?: string;
-    agentUid?: string;
-    remoteUids?: string[];
-  } | null = null;
-
-  Agent.prototype.createSession = ((sessionConfig: unknown) => {
-    capturedSessionConfig = sessionConfig as {
-      channel?: string;
-      agentUid?: string;
-      remoteUids?: string[];
-    };
-    return {
-      start: async () => 'mock-agent-id',
-    };
+  const sessions = new Map<string, { agentUid: string; remoteUids: string[] }>();
+  Agent.prototype.createSession = ((options: { channel: string; agentUid: string; remoteUids: string[] }) => {
+    sessions.set(options.channel, options);
+    return { start: async () => 'mock-agent-id' };
   }) as unknown as typeof Agent.prototype.createSession;
 
   try {
-    const request = new NextRequest('http://localhost:3000/api/invite-agent', {
-      body: JSON.stringify({
-        requester_id: 'user-4321',
-        channel_name: 'test-channel',
-      }),
-      method: 'POST',
-    });
-    const response = await inviteAgent(request);
-    const body = await getJson(response);
-
-    assert(
-      response.status === 200,
-      'POST /api/invite-agent should return 200 on success',
-    );
-    assert(
-      body.agent_id === 'mock-agent-id',
-      'POST /api/invite-agent should return the started agent id',
-    );
-    assert(
-      body.state === 'RUNNING',
-      'POST /api/invite-agent should return RUNNING state',
-    );
-    assert(
-      capturedSessionConfig !== null,
-      'POST /api/invite-agent should call createSession',
-    );
-    const sessionConfig = capturedSessionConfig as {
-      channel?: string;
-      agentUid?: string;
-      remoteUids?: string[];
+    const invite = async (channel: string, requester: string) => {
+      const response = await inviteAgent(new NextRequest('http://localhost:3000/api/invite-agent', {
+        body: JSON.stringify({ requester_id: requester, channel_name: channel }),
+        method: 'POST',
+      }));
+      const body = await getJson(response);
+      assertStrict.equal(response.status, 200);
+      assertStrict.equal(body.agent_id, 'mock-agent-id');
+      assertStrict.equal(body.state, 'RUNNING');
+      const session = sessions.get(channel);
+      assertStrict.ok(session);
+      assertStrict.deepEqual(session.remoteUids, [requester]);
+      assertStrict.equal(body.agent_uid, session.agentUid);
+      assertStrict.match(session.agentUid, /^[1-9]\d+$/);
+      assertStrict.ok(Number(session.agentUid) >= 10_000_000 && Number(session.agentUid) <= 0x7fff_ffff);
+      assertStrict.notEqual(session.agentUid, requester);
+      return session.agentUid;
     };
-
-    assert(
-      sessionConfig.channel === 'test-channel',
-      'POST /api/invite-agent should pass the requested channel to createSession',
-    );
-    assert(
-      sessionConfig.agentUid === '123456',
-      'POST /api/invite-agent should use the shared default agent UID',
-    );
-    assert(
-      JSON.stringify(sessionConfig.remoteUids) ===
-        JSON.stringify(['user-4321']),
-      'POST /api/invite-agent should scope the session to the requesting user',
-    );
+    const [first, second] = await Promise.all([invite('one', '4321'), invite('two', '4321')]);
+    assertStrict.notEqual(first, second, 'Concurrent channels must not share the agent RTM identity');
+    assertStrict.notEqual(await invite('one', first), first);
   } finally {
     Agent.prototype.createSession = originalCreateSession;
   }
@@ -343,6 +308,7 @@ async function verifyRealTokenLifetimes() {
       verifySignature(certificate: string): boolean;
       issueTs: number;
       expire: number;
+      services: { service_type(): number; __uid?: Buffer; __user_id?: Buffer }[];
     };
   };
   const lifetimes: Record<string, number> = {};
@@ -353,6 +319,7 @@ async function verifyRealTokenLifetimes() {
     assert(parsed.verifySignature(process.env.NEXT_AGORA_APP_CERTIFICATE!), label + ': invalid signature');
     assert(Math.abs(parsed.issueTs - Math.floor(Date.now() / 1000)) <= 5, label + ': stale issue time');
     lifetimes[label] = parsed.expire;
+    return parsed.services;
   };
   const { GET } = await import('../app/api/generate-agora-token/route');
   const clientResponse = await GET(new NextRequest('http://localhost/api/generate-agora-token?uid=4321&channel=expiry-regression'));
@@ -366,7 +333,10 @@ async function verifyRealTokenLifetimes() {
     if (path.endsWith('/join')) {
       const body = JSON.parse(String(init?.body));
       assert(body.properties.tts.skip_patterns?.includes(5), "Managed TTS serializes citation filtering");
-      inspect('agent-rtc-rtm', body.properties.token);
+      const services = inspect('agent-rtc-rtm', body.properties.token);
+      const uid = body.properties.agent_rtc_uid;
+      assertStrict.equal(services.find(s => s.service_type() === 1)?.__uid?.toString(), uid);
+      assertStrict.equal(services.find(s => s.service_type() === 2)?.__user_id?.toString(), uid);
       return Response.json({ agent_id: 'expiry-regression-agent', state: 'RUNNING' });
     }
     assert(path.endsWith('/leave'), 'Unexpected SDK network request in offline expiry regression: ' + path);

@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   AgoraClient,
@@ -9,15 +10,12 @@ import {
 } from 'agora-agents';
 import { ConvoAITokenBuilder } from 'agora-token';
 import { ClientStartRequest, AgentResponse } from '@/types/conversation';
-import { DEFAULT_AGENT_UID, TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
+import { TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
 import { RUNTIME_PROFILE } from '@/lib/runtime-profile';
 import { getScenarioConfig, getScenarioPrompt, getHostedSupportPrompt } from '@/lib/agent-config';
 import { supportResponseFormat } from '@/lib/support-documentation';
 import { supportDefinitions, signSupport } from '@/lib/support-dispatch';
 import { getDocumentationFacets } from '@/lib/agent-tools';
-
-// agentUid identifies the AI in the RTC channel and shares its default with the client.
-const agentUid = String(DEFAULT_AGENT_UID);
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -52,6 +50,12 @@ export async function POST(request: NextRequest) {
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(callbackOrigin).hostname);
     const sessionProof = signSupport({ local, uid: requester_id, channel: channel_name, exp: Date.now() + TOKEN_LIFETIME_SECONDS * 1000 });
     const tools = local ? undefined : supportDefinitions(callbackOrigin, sessionProof);
+    // RTM logins share the app across RTC channels. Keep agents outside the browser UID range.
+    let agentUid: string;
+    do {
+      agentUid = String(randomInt(10_000_000, 0x8000_0000));
+    } while (Number(agentUid) === Number(requester_id));
+
     const scenario = getScenarioConfig();
     const documentationFacets = await getDocumentationFacets();
     // The explicit builder avoids the SDK 2.14 / agora-token 2.0.7
@@ -177,10 +181,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       agent_id: agentId,
+      agent_uid: agentUid,
       ...(local ? { supportProof: sessionProof } : {}),
       create_ts: Math.floor(Date.now() / 1000),
       state: 'RUNNING',
-    } as AgentResponse);
+    } satisfies AgentResponse);
   } catch (error) {
     console.error('Error starting conversation:', error);
     return NextResponse.json(

@@ -30,6 +30,8 @@ Provide general customer support for product or service questions, troubleshooti
 
 The agent uses named tools to look up fictional profiles, prepare and confirm ticket drafts, update notes, priority or status, and record simulated human handoffs. Keep model acknowledgments after the browser save. Saved cases can be retrieved and rescheduled by number in the same browser. Use sample details. Real orders, callbacks, payments, shipments and account changes require the provider’s official support channels.
 
+Preserve a single draft through lookup and time selection. Use select_follow_up_window with an offered ID and confirm on a later turn. Store the issue separately from the schedule. Use lib/support-model-result.ts for both transports. Include the ticket number in the first sentence of the saved receipt and omit unscheduled windows.
+
 ## Start here
 
 Read [README](README.md) for setup and deployment, [architecture](ARCHITECTURE.md) for ownership, [the public recipe](RECIPE.md) and [verification guidance](AGENTS.md#verification-and-maintenance) for behavior and evidence boundaries.
@@ -39,7 +41,7 @@ Use Node.js 24 from .nvmrc and pnpm 9.15.9. Install with pnpm install --frozen-l
 ## Ownership and runtime contracts
 
 - LandingPage owns token/invite bootstrap, RTM, renewal, stop and current-page state. ConversationComponent owns guarded RTC/toolkit initialization and transcripts.
-- Preserve RtcTokenBuilder.buildTokenWithRtm, matching RTC/RTM identities and RTM readiness before RTC/toolkit mount.
+- Preserve RtcTokenBuilder.buildTokenWithRtm, matching RTC/RTM identities and RTM readiness before RTC/toolkit mount. Generate an Agent UID per invitation and use the returned agent_uid throughout the browser session.
 - Keep the isReady StrictMode guard and stable RTC client ref. useJoin owns leave, the microphone hook owns track cleanup and usePublish owns publication. Never manually close hook-owned tracks or disable StrictMode.
 - Remap the toolkit local uid=0 sentinel; keep interrupted turns. Preserve deliberate transcript history reading and restore following across hide/show only when it was previously active.
 - lib/agent-config.ts owns instructions and greeting; lib/prompt-context.ts owns concise conversation rules and business-local date/calendar context where present. lib/runtime-profile.ts owns non-secret provider defaults.

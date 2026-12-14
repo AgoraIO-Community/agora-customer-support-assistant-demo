@@ -62,6 +62,7 @@ async function main() {
         for (const [publicName, operation, fields] of [
           ['prepare_new_ticket', 'prepare_ticket', ['summary', 'note', 'priority', 'followUpMode', 'followUp']],
           ['prepare_reschedule', 'prepare_reschedule', ['ticketId', 'followUpMode', 'followUp']],
+          ['select_follow_up_window', 'select_follow_up_window', ['windowId']],
           ['update_ticket', 'update_ticket', ['ticketId', 'status', 'priority', 'note']],
           ['confirm_reschedule', 'update_ticket', ['ticketId', 'draftId', 'confirmed']],
           ['record_simulated_handoff', 'escalate_ticket', ['ticketId', 'summary', 'reason', 'queue']],
@@ -83,7 +84,7 @@ async function main() {
         assert.deepEqual(schema.required, ['query']);
         assert.partialDeepStrictEqual(schema.properties.quickstart, { type: 'boolean' });
         assert.equal(search.server.body?.arguments, '{{args.search}}');
-        assert.equal(tools.length, 12);
+        assert.equal(tools.length, 13);
         assert.ok(actual.llm?.tools?.every(t => t.server.url === 'https://support.example.test/api/support/dispatch'));
       } else {
         assert.equal(actual.llm?.tools, undefined);

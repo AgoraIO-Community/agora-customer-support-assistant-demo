@@ -66,7 +66,7 @@ export function createSupportClient(options: {
     }
     if (entry.result.status !== 'error') {
       if (result.documentation) documentation = result.documentation;
-      if ((result.status === 'choose_window' && (entry.call.name !== 'review_ticket' || !pendingWindow)) || (result.status === 'review' && ['prepare_ticket','prepare_reschedule'].includes(entry.call.name))) {
+      if ((result.status === 'choose_window' && (entry.call.name !== 'review_ticket' || !pendingWindow)) || result.status === 'review') {
         reviewedTurn = callerTurn;
       }
       if (result.customer) customerId = result.customer.id;

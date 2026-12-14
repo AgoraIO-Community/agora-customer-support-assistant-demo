@@ -24,11 +24,14 @@ export interface SupportCase {
   context?: CaseContext;
   createdAt: string;
   updatedAt: string;
-  startsAt: string;
-  endsAt: string;
+  startsAt?: string;
+  endsAt?: string;
 }
 
-export type CaseDraft = Pick<SupportCase, 'id' | 'issue' | 'steps' | 'startsAt' | 'context'> & {
+type ScheduledCase = SupportCase & { startsAt: string; endsAt: string };
+
+export type CaseDraft = Pick<SupportCase, 'id' | 'issue' | 'steps' | 'context'> & {
+  startsAt: string;
   previous?: SupportCase;
 };
 
@@ -56,6 +59,14 @@ export function availableWindows(now: Date) {
   return windows;
 }
 
+export function requestedWindow(windows: string[], requested: string) {
+  return windows.find(start => {
+    const date = new Date(start);
+    const day = localDate.format(date);
+    return requested === day || requested === day + 'T' + localHour.format(date) + ':00';
+  });
+}
+
 function endOfWindow(startsAt: string) {
   return new Date(Date.parse(startsAt) + 2 * 60 * 60 * 1000).toISOString();
 }
@@ -78,7 +89,8 @@ export function addsTicketDetail(issue: string, detail: string) {
   return Boolean(detail.trim()) && issueText(detail) !== issueText(issue);
 }
 
-export function hasScheduledFollowUp(record: SupportCase) {
+export function hasScheduledFollowUp(record: SupportCase): record is ScheduledCase {
+  if (!record.startsAt || !record.endsAt) return false;
   if (record.followUpScheduled !== undefined) return record.followUpScheduled;
   // Older follow-up cases predate this flag. Direct handoffs also had a
   // placeholder window; their first notification identifies those records.
@@ -86,6 +98,7 @@ export function hasScheduledFollowUp(record: SupportCase) {
 }
 
 export function followUpStatus(record: SupportCase, now = Date.now()) {
+  if (!hasScheduledFollowUp(record)) return 'No follow-up scheduled';
   if (now < Date.parse(record.startsAt)) return 'Before the follow-up window';
   if (now < Date.parse(record.endsAt)) return 'Follow-up window in progress';
   return 'Follow-up window passed';
@@ -138,13 +151,13 @@ export function isSupportCase(value: unknown): value is SupportCase {
     && (record.operations === undefined || (Array.isArray(record.operations) && record.operations.every(n => typeof n === 'string')))
     && (record.handoff === undefined || Boolean(record.handoff && [record.handoff.queue, record.handoff.reason, record.handoff.summary].every(n => typeof n === 'string')))
     && (record.notices === undefined || (Array.isArray(record.notices) && record.notices.every(n => n && ['confirmation', 'handoff'].includes(n.kind) && typeof n.text === 'string' && validTimestamp(n.at))))
-    && validTimestamp(record.startsAt)
-    && validTimestamp(record.endsAt) && record.endsAt === endOfWindow(record.startsAt)
+    && ((record.followUpScheduled === false && record.startsAt === undefined && record.endsAt === undefined)
+      || (validTimestamp(record.startsAt) && validTimestamp(record.endsAt) && record.endsAt === endOfWindow(record.startsAt)))
     && validTimestamp(record.createdAt) && validTimestamp(record.updatedAt)
     && record.createdAt <= record.updatedAt;
 }
 
-export function createReceipt(value: unknown, now: Date): SupportCase | null {
+export function createReceipt(value: unknown, now: Date): ScheduledCase | null {
   if (!value || typeof value !== 'object') return null;
   const draft = value as CaseDraft;
   if (!validDetails(draft) || !availableWindows(now).includes(draft.startsAt)) return null;
@@ -172,7 +185,7 @@ export function readSupportCases(storage: Storage): SupportCase[] {
   return Array.isArray(parsed) ? parsed.filter(isSupportCase) : [];
 }
 
-export function calendarUrl(record: SupportCase) {
+export function calendarUrl(record: ScheduledCase) {
   const dates = [record.startsAt, record.endsAt]
     .map(date => date.replace(/[-:]/g, '').replace(/\.\d{3}/, '')).join('/');
   const query = new URLSearchParams({
