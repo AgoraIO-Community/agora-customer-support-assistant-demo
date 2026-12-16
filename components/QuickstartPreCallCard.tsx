@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { ArrowUpRight, CodeXml, Languages, Loader2, Mic, Volume2 } from 'lucide-react';
+import { CodeXml, Languages, Loader2, Mic, Volume2 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Alert, AlertDescription } from './ui/alert';
 import { UseCaseRequestLink } from './DemoFeedback';
@@ -39,9 +39,7 @@ export function QuickstartPreCallCard({
             {isLoading ? <Loader2 className="animate-spin" /> : <Mic />}
             {isLoading ? 'Connecting…' : scenario.startLabel}
           </Button>
-          <Button size="lg" variant="outline" onClick={onBuild}>
-            Build Now <ArrowUpRight />
-          </Button>
+          <Button size="lg" variant="outline" onClick={onBuild}>Build Now</Button>
         </div>
         {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       </div>
