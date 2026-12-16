@@ -123,6 +123,8 @@ export default function ConversationComponent({
   sessionTimeRemaining = 600,
   startupError,
   feedback,
+  supportPanel,
+  activity,
   onActivityChange,
   onInspectionChange,
 }: ConversationComponentProps) {
@@ -1038,6 +1040,8 @@ export default function ConversationComponent({
   return (
     <QuickstartConversationLayout
       feedback={feedback}
+      supportPanel={supportPanel}
+      activity={activity}
       statusPanel={
         <div className="demo-session-meta">
           <span

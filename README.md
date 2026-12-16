@@ -107,9 +107,9 @@ The maintained Community demo uses GitHub Actions for production deployment afte
 1. **Start a conversation:** Choose **Start customer support** and allow microphone access.
 2. **Describe the issue:** Explain the product or service problem and what you have already tried.
 3. **Work through it:** Discuss one useful check or next step at a time. The assistant asks a focused question first when a missing detail would change the answer. When the request is clear and needs an official source, it searches Agora Docs and links to relevant results. For integrations it checks the requested capability on your platform and identifies steps the available sources cannot verify.
-4. **Save a demo case:** Ask to open a ticket with or without a follow-up. For a follow-up, ask for the earliest window or a specific time. Choose an alternative if needed. Confirm after the readback to save. Open **Customer profile & support activity → Support history** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” Scheduled follow-ups have an **Add to Google Calendar** link.
+4. **Save a demo case:** Ask to open a ticket with or without a follow-up. For a follow-up, ask for the earliest window or a specific time. Choose an alternative if needed. Confirm after the readback to save. Open **My demo tickets** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” Scheduled follow-ups have an **Add to Google Calendar** link.
 
-Open **Customer profile & support activity** to choose fictional details. Ask the agent to look up your history, add a ticket note, change priority or status, or request a person. The simulated handoff records a queue, reason and summary. The outbox shows local confirmations and handoffs. No email or SMS is sent. Ordinary questions can go directly to documentation.
+Open **Sample profile** to choose fictional details. Ask the agent to look up your history, add a ticket note, change priority or status, or request a person. The simulated handoff records a queue, reason and summary. The outbox shows local confirmations and handoffs. No email or SMS is sent. Ordinary questions can go directly to documentation.
 
 ### Architecture
 

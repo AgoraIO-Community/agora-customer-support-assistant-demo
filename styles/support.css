@@ -1,0 +1,237 @@
+/* Scenario surfaces use the same dark palette as the headset artwork. */
+.demo-shell {
+  --background: #0b0e13;
+  --card: #13181f;
+  --border: #2a313b;
+  --muted-foreground: #abb6c4;
+  --support-accent: #73cafa;
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+}
+.demo-header, .demo-brand-group, .demo-header-actions, .demo-welcome-actions,
+.support-tools, .demo-dock-host, .demo-agent, .support-boundary,
+.support-card h3, .ticket-confirm, .support-examples h4, .support-recap h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.demo-header {
+  justify-content: space-between;
+  padding: 14px 3.5vw;
+  border-bottom: 1px solid var(--border);
+}
+.demo-brand img { width: clamp(60px, 6vw, 84px); }
+.demo-identity {
+  border-left: 1px solid #37414c;
+  padding-left: 16px;
+}
+.demo-identity h1 { font-weight: 600; }
+.demo-identity p, .demo-note {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.demo-workspace {
+  width: min(86%, 1200px);
+  margin-inline: auto;
+  padding-block: 24px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+.support-hero {
+  display: grid;
+  grid-template-columns: 52% 48%;
+  grid-template-rows: 1fr auto 1fr;
+  align-items: center;
+  padding-block: 1vw 2vw;
+}
+.support-hero h2 {
+  align-self: end;
+  font-size: clamp(36px, 4.65vw, 64px);
+  letter-spacing: -.044em;
+  font-weight: 600;
+  line-height: 1.04;
+}
+.support-hero img {
+  grid-area: 1 / 2 / 4 / 3;
+  width: 100%;
+  mask-image: radial-gradient(ellipse 65% 64%, black 72%, transparent);
+}
+.demo-lead {
+  font-size: clamp(15px, 1.2vw, 17px);
+  max-width: 26em;
+  color: #b6c0cc;
+  margin: 1.2em 0 1.6em;
+  text-wrap: pretty;
+}
+.demo-welcome-actions { align-self: start; }
+.demo-welcome-actions button { min-height: 46px; padding-inline: 20px; font-weight: 500; }
+.demo-welcome-actions button:first-child { font-weight: 600; }
+.support-hero [role="alert"] { grid-column: 1 / -1; margin-block: 12px; }
+.support-examples h3 { margin-bottom: 14px; font-size: 19px; font-weight: 600; }
+.support-examples ul, .support-live, .support-recap {
+  display: grid;
+  gap: 16px;
+}
+.support-examples ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.support-examples li, .support-card {
+  padding: clamp(16px, 1.6vw, 24px);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.support-examples h4 { font-size: 16px; font-weight: 600; }
+.support-examples h4 svg, .support-card h3 svg {
+  color: var(--support-accent);
+  flex: none;
+  width: 20px;
+}
+.support-examples p {
+  margin-top: 12px;
+  color: #bdc7d3;
+  line-height: 1.5;
+  font-size: clamp(14px, 1.1vw, 16px);
+  text-wrap: pretty;
+}
+.demo-welcome .support-desk {
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding-block: 12px;
+}
+.support-tools { flex-wrap: wrap; gap: 4px 22px; font-size: 13px; }
+.support-tools > details[open] { width: 100%; }
+.support-tools > details > summary, .support-boundary {
+  display: flex;
+  align-items: center;
+  list-style: none;
+  min-height: 36px;
+  gap: 8px;
+}
+.support-tools > details > summary::-webkit-details-marker { display: none; }
+.support-tools > details[open] > summary svg:last-child { transform: rotate(180deg); }
+.support-tools svg, .ticket-confirm svg { width: 16px; height: 16px; flex: none; }
+.support-tools summary, .support-card summary { cursor: pointer; }
+.support-tools summary:hover, .support-card summary:hover { color: var(--support-accent); }
+.support-boundary { margin-left: auto; color: var(--muted-foreground); }
+.demo-use-case-request { text-align: center; }
+.support-live, .support-recap {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: clamp(20px, 4vw, 64px);
+}
+.support-live { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.support-live .support-desk {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 4px 8px;
+}
+.support-live .support-tools { margin-top: 10px; }
+.support-live .support-boundary { margin: 0; font-size: 12px; }
+.support-context, .support-card { display: grid; gap: 14px; }
+.support-card { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
+.support-card h3 {
+  font-weight: 600;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.support-card h4, .desk-ticket dt { font-size: 13px; color: var(--muted-foreground); }
+.support-hint p { color: #c1cbd6; }
+.support-context:has(.support-sources) .support-hint { display: none; }
+.support-card .support-document-links { margin: 0; padding: 0; list-style: none; }
+/* Keep the link in the transcript while the current example is beside it. */
+.support-live:has(.support-sources .support-official-example)
+  [data-latest] .support-official-example { display: none; }
+.support-sources .support-official-example pre { background: var(--background); }
+.support-sources .support-document-links a { color: var(--support-accent); }
+.support-card .desk-ticket { margin: 0; gap: 12px; }
+.desk-ticket dt:not(:first-child) { margin-top: 10px; }
+.ticket-issue { font-size: 18px; font-weight: 550; line-height: 1.3; }
+.ticket-status {
+  margin-left: auto;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #95e9ca;
+  background: #123229;
+  padding: 2px 9px;
+}
+.ticket-status.draft { color: #f6cc88; background: #30291f; }
+.ticket-confirm, .demo-dock-host, .ended-transcript {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.demo-dock-host { justify-content: space-between; }
+.demo-agent { gap: 6px; color: var(--support-accent); font-size: 14px; }
+.demo-agent p { color: var(--muted-foreground); font-size: 12px; }
+.demo-signal-canvas { width: 120px; height: 42px; }
+.demo-voice-dock button[aria-label="End voice session"] { color: #ffafb8; background: #422129; }
+.support-recap { align-items: start; padding-block: 24px; row-gap: 16px; }
+.support-recap h2 { font-size: 21px; color: #95e9ca; font-weight: 500; }
+.support-recap > div > h3 { margin-block: 16px 8px; font-size: clamp(22px, 2.5vw, 36px); font-weight: 600; letter-spacing: -.04em; }
+.support-recap > div > p { color: #bec9d8; max-width: 30em; }
+@media (min-width: 761px) {
+  .support-recap .support-card:first-of-type { grid-area: 1 / 2 / span 2; }
+}
+@media (max-width: 980px) {
+  .demo-workspace { width: 91%; }
+  .demo-header-actions { gap: 0; }
+  .demo-welcome-actions button { padding-inline: 12px; }
+  .support-hero { grid-template-columns: 55% 45%; }
+  .demo-lead { margin: 12px 0 18px; }
+  .support-tools { gap: 4px 14px; }
+  .support-live { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; }
+  .demo-agent { font-size: 13px; }
+  .demo-signal-canvas { width: 92px; }
+}
+@media (max-width: 760px) {
+  .demo-header { flex-wrap: wrap; padding: 10px 5vw; gap: 6px; }
+  .demo-header-actions { justify-content: space-between; width: 100%; }
+  .demo-header-actions .ag-button { padding: 0 6px; font-size: 12px; min-height: 34px; height: 34px; }
+  .demo-identity h1 { font-size: 13px; }
+  .demo-identity p { font-size: 11px; }
+  .demo-workspace { width: 90%; }
+  .support-hero {
+    grid-template-rows: auto;
+    grid-template-columns: 68% 32%;
+    padding-block: 0 26px;
+  }
+  .support-hero h2 { font-size: min(7vw, 38px); align-self: center; }
+  .support-hero img { grid-row: 1; max-width: 150px; justify-self: end; }
+  .support-hero > :is(p, .demo-welcome-actions) { grid-column: 1 / -1; }
+  .demo-welcome-actions { gap: 8px; }
+  .demo-welcome-actions button {
+    flex: 1 0 auto;
+    min-height: 44px;
+    font-size: clamp(12px, 3.45vw, 14px);
+    padding-inline: 6px;
+  }
+  .demo-lead { max-width: none; font-size: 14px; }
+  .support-examples h3 { font-size: 16px; margin-bottom: 10px; }
+  .support-examples ul, .support-recap { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .support-examples li { padding: 12px 12px 12px 44px; position: relative; }
+  .support-examples h4 { font-size: 14px; }
+  .support-examples h4 svg { position: absolute; left: 14px; }
+  .support-examples p { margin-top: 2px; font-size: 13px; }
+  .support-boundary { font-size: 12px; margin: 0; }
+  .demo-welcome .support-desk { margin-top: 16px; padding-block: 6px; }
+  .demo-use-case-request { font-size: 11px; }
+  .support-live {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .support-live .support-desk { padding: 0; max-height: min(36dvh, 320px); }
+  .support-live .support-desk:has(.support-card:not(.support-hint)) {
+    mask-image: linear-gradient(black calc(100% - 12px), transparent);
+    padding-bottom: 12px;
+  }
+  .support-live .ticket-issue { font-size: 15px; }
+  .support-live .ticket-confirm { padding-top: 6px; color: var(--support-accent); }
+  .support-live .support-card { line-height: 1.42; }
+  .support-live .support-card h3 { padding-bottom: 6px; }
+  .support-live .support-tools { margin-top: 4px; }
+  .support-card { gap: 10px; padding: 14px; }
+  .support-card h3 { padding-bottom: 10px; }
+  .demo-dock-host { flex-direction: column; gap: 6px; padding-top: 6px; }
+  .demo-agent { align-self: flex-start; }
+  .demo-signal-canvas { height: 32px; }
+  .demo-voice-dock-call { gap: 4px; }
+  .support-recap { padding-top: 0; }
+  .support-recap .demo-ended-actions { margin-bottom: 12px; }
+}

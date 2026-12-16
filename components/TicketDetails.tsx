@@ -2,13 +2,13 @@ import { CalendarPlus } from 'lucide-react';
 import { Button } from './ui/button';
 import { addsTicketDetail, calendarUrl, describeWindow, hasScheduledFollowUp, type SupportCase } from '@/lib/support-cases';
 
-export function TicketDetails({ ticket }: { ticket: SupportCase }) {
+export function TicketDetails({ ticket, showStatus = true }: { ticket: SupportCase; showStatus?: boolean }) {
   const { handoff, context } = ticket;
   const details = ticket.steps.filter(step => addsTicketDetail(ticket.issue, step));
   return <div className="desk-ticket">
-    <p>{ticket.status ?? 'open'} · {ticket.priority ?? 'normal'} priority{handoff && <> · Simulated queue: {handoff.queue}</>}</p>
+    <p>{showStatus && <>{ticket.status ?? 'open'} · </>}{ticket.priority ?? 'normal'} priority{handoff && <> · Simulated queue: {handoff.queue}</>}</p>
     {handoff && <p><strong>Handoff summary</strong> · {handoff.summary}</p>}
-    {!context && ticket.issue !== handoff?.summary && <p>{ticket.issue}</p>}
+    {!context && ticket.issue !== handoff?.summary && <p className="ticket-issue">{ticket.issue}</p>}
     {context && <dl>
       {context.productPlatform && <><dt>Product and platform</dt><dd>{context.productPlatform}</dd></>}
       <dt>Reported symptom</dt><dd>{context.symptom}</dd>

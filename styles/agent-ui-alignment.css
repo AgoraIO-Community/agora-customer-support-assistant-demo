@@ -81,44 +81,6 @@ html.agent-ui-root body {
   font-size: 0.875rem;
   line-height: var(--ui-leading-body);
 }
-html.agent-ui-root .demo-header {
-  gap: var(--ui-space-4);
-  padding: var(--ui-space-3) var(--ui-space-6);
-}
-html.agent-ui-root .demo-brand-group {
-  gap: var(--ui-space-4);
-}
-html.agent-ui-root .demo-workspace {
-  padding: var(--ui-space-6);
-}
-html.agent-ui-root .demo-workspace-ready {
-  gap: var(--ui-space-12);
-  padding-block: var(--ui-space-4) var(--ui-space-8);
-}
-html.agent-ui-root .demo-welcome h2 {
-  font-size: var(--ui-text-display);
-  font-weight: var(--ui-weight-heading);
-  letter-spacing: -0.02em;
-}
-html.agent-ui-root .demo-lead {
-  margin-top: var(--ui-space-3);
-  font-size: 0.875rem;
-  line-height: var(--ui-leading-body);
-}
-html.agent-ui-root .demo-welcome-actions {
-  gap: var(--ui-space-2);
-  margin: var(--ui-space-5) 0 var(--ui-space-2);
-}
-html.agent-ui-root .demo-session-heading {
-  margin-bottom: var(--ui-space-3);
-}
-html.agent-ui-root .demo-session-heading h2 {
-  font-size: var(--ui-text-heading);
-  line-height: 1.4;
-  font-weight: var(--ui-weight-heading);
-  letter-spacing: 0;
-}
-
 /* Transcript: Agent UI Conversation Panel metrics. */
 html.agent-ui-root .demo-conversation .ag-transcript {
   padding: 0;
@@ -160,12 +122,6 @@ html.agent-ui-root .demo-session-ended .demo-transcript-navigation [data-slot='m
 }
 
 /* Voice dock: a compact group centered under the transcript. */
-html.agent-ui-root .demo-dock-host {
-  display: flex;
-  justify-content: center;
-  padding-top: var(--ui-space-3);
-  margin-top: var(--ui-space-2);
-}
 html.agent-ui-root .demo-voice-dock {
   flex-wrap: nowrap;
   justify-content: flex-start;
@@ -182,18 +138,6 @@ html.agent-ui-root .demo-voice-dock .ui-button[data-muted] {
   color: var(--ui-color-danger);
 }
 
-@media (max-width: 360px) {
-  html.agent-ui-root .demo-workspace-ready .demo-sidebar {
-    width: 80px;
-  }
-  html.agent-ui-root .demo-workspace-ready .demo-welcome h2 {
-    padding-inline-end: 88px;
-    font-size: 1.75rem;
-  }
-}
-
-.support-desk { margin: 16px 0; padding: 14px 18px; border: 1px solid var(--border, #d5dce5); border-radius: 12px; text-align: left; }
-.support-desk > button { font-weight: 600; width: 100%; text-align: left; }
 .support-desk-body { display: grid; gap: 8px; padding-top: 12px; min-width: 0; overflow-wrap: anywhere; }
 .support-desk-body h3 { margin-top: 6px; font-weight: 600; }
 .support-desk-body label { display: grid; gap: 4px; font-size: .875rem; }
@@ -204,12 +148,5 @@ html.agent-ui-root .demo-voice-dock .ui-button[data-muted] {
 .support-desk-body details > details { padding-inline-start: 12px; }
 .desk-ticket { display: grid; justify-items: start; gap: 5px; margin-block: 6px 12px; }
 
-.session-ticket-row { display:flex; align-items:center; justify-content:space-between; gap:12px; border-block:1px solid var(--border); padding-block:10px; }
-.session-ticket-row button { flex-shrink:0; padding:7px 0 7px 8px; color:var(--primary); cursor:pointer; }
-.ended-transcript { margin-top:16px; }
-.ended-transcript summary, .session-ticket-sheet summary { cursor:pointer; }
-[data-slot="dialog-content"].session-ticket-sheet { inset:0 0 0 auto; width:min(410px,100vw); max-width:none; height:100dvh; max-height:none; translate:none; transform:none; display:block; overflow-y:auto; border-radius:0; }
-.session-ticket-sheet > p, .session-ticket-sheet > .desk-ticket, .session-ticket-sheet > details { margin-top:14px; }
-@media(max-width:600px) {
-  [data-slot="dialog-content"].session-ticket-sheet { inset:auto 0 0; width:100%; height:auto; max-height:85dvh; padding-bottom:max(20px,env(safe-area-inset-bottom)); border-radius:14px 14px 0 0; }
-}
+.ended-transcript { margin-top: 16px; }
+.ended-transcript summary { cursor: pointer; }

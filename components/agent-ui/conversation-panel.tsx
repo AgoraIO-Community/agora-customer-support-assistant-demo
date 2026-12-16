@@ -120,7 +120,7 @@ export function ConversationPanel({
                 {messages.map((message) => {
                   return (
                     <Fragment key={message.id}>
-                      <MessageScrollerItem messageId={message.id}>
+                      <MessageScrollerItem messageId={message.id} data-latest={message === messages.at(-1) || undefined}>
                         <Message
                           align={message.role === 'user' ? 'end' : 'start'}
                         >

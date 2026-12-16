@@ -48,6 +48,8 @@ export interface ConversationComponentProps {
   onBuild: import('react').MouseEventHandler<HTMLButtonElement>;
   startupError?: string;
   feedback?: ReactNode;
+  supportPanel?: ReactNode;
+  activity?: ReactNode;
   onActivityChange?: (snapshot: AgentSignalSnapshot) => void;
   onInspectionChange?: (snapshot: InspectionSnapshot) => void;
 }

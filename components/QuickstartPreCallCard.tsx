@@ -1,50 +1,13 @@
 'use client';
 
-import { Loader2, Mic, Headphones, Wrench, ClipboardList } from 'lucide-react';
+import Image from 'next/image';
+import { ArrowUpRight, CodeXml, Languages, Loader2, Mic, Volume2 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Alert, AlertDescription } from './ui/alert';
 import { UseCaseRequestLink } from './DemoFeedback';
 import type { ScenarioPresentation } from '@/lib/presentation';
 
-const featureIcons = { headphones: Headphones, wrench: Wrench, clipboardList: ClipboardList } as const;
-
-function ScenarioFeatures({ scenario }: { scenario: ScenarioPresentation }) {
-  return (
-    <>
-      {scenario.features.length ? (
-        <section
-          className="demo-features"
-          aria-label={scenario.featuresHeading}
-        >
-          <h3>
-            <span className="demo-feature-comparison">
-              {scenario.featuresHeading}
-            </span>
-          </h3>
-          <ul>
-            {scenario.features.map((feature) => {
-              const Icon = featureIcons[feature.icon];
-              return (
-                <li key={feature.title}>
-                  <Icon className="demo-feature-icon" aria-hidden="true" />
-                  {feature.title}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
-      <div className="demo-built-with">
-        <span>Built with</span>
-        <ul aria-label="Technology stack">
-          {scenario.builtWith.map((technology) => (
-            <li key={technology}>{technology}</li>
-          ))}
-        </ul>
-      </div>
-    </>
-  );
-}
+const icons = { audio: Volume2, code: CodeXml, languages: Languages };
 
 export function QuickstartPreCallCard({
   scenario,
@@ -53,6 +16,7 @@ export function QuickstartPreCallCard({
   error,
   onStart,
   onBuild,
+  desk,
   onRequestUseCase,
 }: {
   scenario: ScenarioPresentation;
@@ -60,36 +24,43 @@ export function QuickstartPreCallCard({
   disabled?: boolean;
   error: string | null;
   onStart: () => void;
+  desk: React.ReactNode;
   onRequestUseCase: () => void;
   onBuild: React.MouseEventHandler<HTMLButtonElement>;
 }) {
   return (
     <section className="demo-welcome">
-      <h2>{scenario.name}</h2>
-      <p className="demo-lead">{scenario.summary}</p>
-      <ScenarioFeatures scenario={scenario} />
-      <div className="demo-welcome-actions">
-        <Button
-          size="lg"
-          disabled={isLoading || disabled}
-          aria-busy={isLoading}
-          onClick={onStart}
-        >
-          {isLoading ? (
-            <Loader2 className="animate-spin" data-icon="inline-start" />
-          ) : (
-            <Mic data-icon="inline-start" />
-          )}
-          {isLoading ? 'Connecting…' : scenario.startLabel}
-        </Button>
-        <Button size="lg" variant="outline" onClick={onBuild}>Build Now</Button>
+      <div className="support-hero">
+        <h2>{scenario.name}</h2>
+        <Image src="/support-headset.webp" width={1280} height={920} alt="" preload />
+        <p className="demo-lead">{scenario.summary}</p>
+        <div className="demo-welcome-actions">
+          <Button size="lg" disabled={isLoading || disabled} aria-busy={isLoading} onClick={onStart}>
+            {isLoading ? <Loader2 className="animate-spin" /> : <Mic />}
+            {isLoading ? 'Connecting…' : scenario.startLabel}
+          </Button>
+          <Button size="lg" variant="outline" onClick={onBuild}>
+            Build Now <ArrowUpRight />
+          </Button>
+        </div>
+        {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       </div>
+      <section className="support-examples" aria-labelledby="examples-title">
+        <h3 id="examples-title">Try asking</h3>
+        <ul>
+          {scenario.examples.map(({ icon, title, question }) => {
+            const Icon = icons[icon];
+            return (
+              <li key={icon}>
+                <h4><Icon aria-hidden="true" />{title}</h4>
+                <p>“{question}”</p>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      {desk}
       <UseCaseRequestLink onOpen={onRequestUseCase} />
-      {error ? (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
     </section>
   );
 }

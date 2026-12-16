@@ -5,29 +5,26 @@ export const presentation: ScenarioPresentation = {
   "id": "01-customer-support",
   "name": "Customer Support Assistant",
   "purpose": "Agora developer support",
-  "summary": "Ask what Agora can do, how to integrate it, or how to investigate an SDK or API error.",
-  "featuresHeading": "In this conversation",
-  "features": [
+  summary: 'Talk through an Agora SDK issue or plan an integration. Get answers with links to the official docs.',
+  examples: [
     {
-      "icon": "headphones",
-      "title": "Product capabilities"
+      icon: 'audio',
+      title: 'Troubleshooting',
+      question: 'I joined a web call but can’t hear anyone. What should I check?',
     },
     {
-      "icon": "wrench",
-      "title": "Integration guidance and troubleshooting"
+      icon: 'code',
+      title: 'Integration',
+      question: 'How do I add live captions to my web app using Agora RTC?',
     },
     {
-      "icon": "clipboardList",
-      "title": "Demo cases and follow-up reminders"
-    }
-  ],
-  "builtWith": [
-    "Agora Conversational AI",
-    "Agents SDK",
-    "Next.js"
+      icon: 'languages',
+      title: 'Product capabilities',
+      question: 'Which languages can Agora transcribe in real time?',
+    },
   ],
   "startLabel": "Start customer support",
-  "boundaryShort": "Demo cases stay in this browser. Follow-up times are simulated. Use sample details.",
+  "boundaryShort": "Tickets stay in this browser. Follow-ups are simulated.",
   "outcomes": [
     {
       "id": "helpful",

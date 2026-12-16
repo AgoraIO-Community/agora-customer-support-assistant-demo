@@ -8,6 +8,8 @@ export function QuickstartConversationLayout({
   controls,
   audio,
   feedback,
+  supportPanel,
+  activity,
 }: {
   statusPanel: ReactNode;
   headingAction?: ReactNode;
@@ -15,6 +17,8 @@ export function QuickstartConversationLayout({
   controls: ReactNode;
   audio: ReactNode;
   feedback?: ReactNode;
+  supportPanel?: ReactNode;
+  activity?: ReactNode;
 }) {
   return (
     <section className="demo-session" aria-label="Voice conversation">
@@ -26,8 +30,11 @@ export function QuickstartConversationLayout({
       </div>
       {headingAction && <div className="demo-session-heading-action">{headingAction}</div>}
       <div className="demo-session-feedback">{feedback}</div>
-      <div className="demo-transcript-host">{transcriptPanel}</div>
-      <div className="demo-dock-host">{controls}</div>
+      <div className="support-live">
+        <div className="demo-transcript-host">{transcriptPanel}</div>
+        {supportPanel}
+      </div>
+      <div className="demo-dock-host">{activity}{controls}</div>
       {audio}
     </section>
   );

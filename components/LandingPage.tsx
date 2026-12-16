@@ -1,7 +1,8 @@
 'use client';
 
 import { SessionTicket } from './SessionTicket';
-import { CustomerDesk } from './CustomerDesk';
+import { CircleCheck, Mic } from 'lucide-react';
+import { CustomerDesk, ReferenceCard } from './CustomerDesk';
 import { SAMPLE_IDENTITY, type Activity } from '@/lib/support-client';
 import { type ReactNode } from 'react';
 import { EMPTY_INSPECTION, type InspectionSnapshot } from '@/lib/inspection';
@@ -10,7 +11,7 @@ import { FeedbackDrawer, PostCallFeedback } from './DemoFeedback';
 import { ScenarioIdentity } from './ScenarioIdentity';
 import { Dialog } from './ui/dialog';
 import { ScenarioFaq } from './ScenarioFaq';
-import { ConversationWorkspace } from './ConversationWorkspace';
+import { AgentActivity } from './AgentActivity';
 import { QuickstartPreCallCard } from './QuickstartPreCallCard';
 import { ScenarioInspector } from './ScenarioInspector';
 import { DeveloperGuide } from './DeveloperGuide';
@@ -313,21 +314,39 @@ export default function LandingPage() {
     };
   }, [showConversation, agoraData, handleEndConversation]);
 
-  const lastTicket = events.find(entry => entry.result.ticket && (entry.result.status === 'saved' || entry.result.status === 'found'))?.result.ticket;
+  const lastTicketEvent = events.find(({ result }) =>
+    result.ticket && (result.status === 'saved' || result.status === 'found'));
+  const lastTicket = lastTicketEvent?.result.ticket;
   const endedTicket = lastTicket && (supportCases.find(ticket => ticket.id === lastTicket.id) ?? lastTicket);
+  const desk = (
+    <CustomerDesk
+      identity={identity}
+      events={events}
+      records={supportCases}
+      current={endedTicket}
+      messages={showConversation ? ui.inspection.messages : undefined}
+      error={supportError}
+      change={next => {
+        identityRef.current = next;
+        setIdentity(next);
+        setEvents([]);
+      }}
+    />
+  );
   return (
     <ScenarioShell ui={ui} active={showConversation} loading={isLoading} error={error} disabled={false} onStart={handleStartConversation} endedByTimeout={endedByTimeout}
       onBuild={openBuild} buildOpen={buildOpen} onBuildOpenChange={setBuildOpen} onCloseBuildAutoFocus={restoreBuildFocus}
       endedTicket={endedTicket}
-      desk={<CustomerDesk identity={identity} events={events} records={supportCases} error={supportError} change={next => {
-        identityRef.current = next; setIdentity(next); setEvents([]);
-      }} />}
+      ticketSaved={lastTicketEvent?.result.status === 'saved'}
+      desk={desk}
     >
       {agentJoinError && <p role="alert">The assistant could not connect. End this session and try again.</p>}
       {error && <p className="demo-workspace-fallback" role="alert">{error}</p>}
       {showConversation && agoraData && rtmClient && <Suspense fallback={<LoadingSkeleton />}><ErrorBoundary><AgoraProvider>
         <ConversationComponent agoraData={agoraData} rtmClient={rtmClient} onTokenWillExpire={handleTokenWillExpire} onEndConversation={handleEndConversation}
           onBuild={openBuild}
+          supportPanel={desk}
+          activity={<AgentActivity activity={ui.activity} muted={ui.inspection.microphoneState === 'muted'} />}
           getIdentity={() => identityRef.current}
           onToolActivity={entry => { setEvents(previous => [entry, ...previous.filter(e => e.operation !== entry.operation)]); refreshSupportCases(); }}
           onSupportError={setSupportError}
@@ -357,7 +376,7 @@ function useScenarioUi() {
 
 type ScenarioUi = ReturnType<typeof useScenarioUi>;
 
-function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, onBuild, buildOpen, onBuildOpenChange, onCloseBuildAutoFocus, children, desk, endedTicket, endedByTimeout = false }: {
+function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, onBuild, buildOpen, onBuildOpenChange, onCloseBuildAutoFocus, children, desk, endedTicket, ticketSaved, endedByTimeout = false }: {
   ui: ScenarioUi;
   active: boolean;
   loading: boolean;
@@ -371,14 +390,12 @@ function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, 
   children: ReactNode;
   desk: ReactNode;
   endedTicket?: SupportCase;
+  ticketSaved: boolean;
   endedByTimeout?: boolean;
 }) {
   const scenario = getScenarioPresentation();
   const [feedbackPlacement, setFeedbackPlacement] = useState<'pre_call' | 'header' | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const activity: AgentSignalSnapshot = !active && error
-    ? { state: 'error', micEnabled: false }
-    : loading ? { state: 'connecting', micEnabled: false } : ui.activity;
   const inspection: InspectionSnapshot = !active && error
     ? { ...ui.inspection, lifecycle: 'error', agentState: 'error', events: [...ui.inspection.events, { id: 'session-error', time: ui.inspection.startedAt ?? 0, kind: 'error', label: 'Session needs attention', detail: error }] }
     : ui.inspection;
@@ -395,37 +412,40 @@ function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, 
       <Dialog open={feedbackPlacement !== null} onOpenChange={open => { if (!open) setFeedbackPlacement(null); }}>
         {feedbackPlacement ? <FeedbackDrawer placement={feedbackPlacement} hadSession={active || inspection.lifecycle === 'ended'} /> : null}
       </Dialog>
-      <ConversationWorkspace scenario={scenario} activity={activity} inspection={inspection}>
+      <main id="main-content" className="demo-workspace">
         {active ? children : inspection.lifecycle === 'ended' ? (
           <section className="demo-session demo-session-ended">
-            <div className="demo-session-heading">
+            <div className="support-recap">
               <div>
-                <h2>Session ended.</h2>
-                {endedByTimeout && (
-                  <p className="demo-note" role="status">
-                    Your 10-minute session has ended. Start again to continue.
-                  </p>
+                <h2><CircleCheck />Session ended.</h2>
+                {endedByTimeout && <p role="status">Your 10-minute session has ended. Start again to continue.</p>}
+                {endedTicket && (
+                  <>
+                    <h3>Ticket {endedTicket.id}{ticketSaved ? ' saved' : ''}</h3>
+                    <p>To check this demo ticket, start a call in this browser and say “Check case {endedTicket.id.slice(3)}.”</p>
+                  </>
                 )}
+                <div className="demo-ended-actions">
+                  <Button onClick={onStart} disabled={disabled || loading}><Mic /> Start again</Button>
+                  <Button variant="outline" onClick={onBuild}>Build Now</Button>
+                </div>
               </div>
+              {endedTicket && <SessionTicket ticket={endedTicket} />}
+              <ReferenceCard messages={inspection.messages} ended />
             </div>
-            {endedTicket && <SessionTicket ticket={endedTicket} />}
+            {inspection.messages.length > 0 && (
+              <details className="ended-transcript">
+                <summary>Conversation transcript</summary>
+                <ConversationPanel id="last-session-transcript" name={scenario.name} messages={inspection.messages} pending={false} voiceState="ended" className="demo-conversation" />
+              </details>
+            )}
             <PostCallFeedback />
-            {inspection.messages.length > 0 && <details className="ended-transcript">
-              <summary>Conversation transcript</summary>
-              <ConversationPanel id="last-session-transcript" name={scenario.name} messages={inspection.messages} pending={false} voiceState="ended" className="demo-conversation" />
-            </details>}
-            <div className="demo-ended-actions">
-              <Button variant="outline" disabled={disabled || loading} onClick={onStart}>Start again</Button>
-              <Button onClick={onBuild}>Build Now</Button>
-            </div>
           </section>
         ) : (
-          <>
-            <QuickstartPreCallCard scenario={scenario} isLoading={loading} disabled={disabled} error={error} onStart={onStart} onBuild={onBuild} onRequestUseCase={() => setFeedbackPlacement('pre_call')} />
-          </>
+          <QuickstartPreCallCard scenario={scenario} desk={desk} isLoading={loading} disabled={disabled} error={error}
+            onStart={onStart} onBuild={onBuild} onRequestUseCase={() => setFeedbackPlacement('pre_call')} />
         )}
-        {inspection.lifecycle !== 'ended' && desk}
-      </ConversationWorkspace>
+      </main>
       <ScenarioInspector scenario={scenario} snapshot={inspection} outcome={ui.outcome} onOutcomeChange={ui.setOutcome} open={inspectorOpen} onOpenChange={setInspectorOpen} />
       <DeveloperGuide scenario={scenario} open={buildOpen} onOpenChange={onBuildOpenChange} onCloseAutoFocus={onCloseBuildAutoFocus} />
     </div>

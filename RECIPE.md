@@ -14,7 +14,7 @@ Open the [live demo](https://agora-customer-support-assistant-de.vercel.app/) or
 - I already use Agora RTC in a web app. How do I add real-time captions?
 - My Agora Web SDK app joins a channel, but remote audio is silent. What should I check first?
 
-Ask to open a demo ticket. A follow-up is optional. For a simulated follow-up, ask for the earliest window or a specific time. If it is unavailable, choose one of the offered dates. Confirm the proposal on the next turn to save. Open **Customer profile & support activity → Support history** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” A scheduled follow-up includes a calendar link for a reminder.
+Ask to open a demo ticket. A follow-up is optional. For a simulated follow-up, ask for the earliest window or a specific time. If it is unavailable, choose one of the offered dates. Confirm the proposal on the next turn to save. Open **My demo tickets** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” A scheduled follow-up includes a calendar link for a reminder.
 
 ## 3. Architecture & Tech Stack
 
