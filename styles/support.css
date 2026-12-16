@@ -35,16 +35,22 @@
   margin-inline: auto;
   padding-block: 24px calc(24px + env(safe-area-inset-bottom, 0px));
 }
+/* Scale entry spacing with the available height. Expanded content stays in flow. */
+.demo-workspace:has(> .demo-welcome) {
+  --welcome-gap: clamp(8px, 10svh - 60px, 24px);
+  padding-block: var(--welcome-gap) calc(var(--welcome-gap) + env(safe-area-inset-bottom, 0px));
+}
 .support-hero {
   display: grid;
   grid-template-columns: 52% 48%;
   grid-template-rows: 1fr auto 1fr;
   align-items: center;
-  padding-block: 1vw 2vw;
+  padding-block: calc(var(--welcome-gap) / 2) var(--welcome-gap);
 }
 .support-hero h2 {
   align-self: end;
-  font-size: clamp(36px, 4.65vw, 64px);
+  max-width: 10em;
+  font-size: clamp(36px, min(4.65vw, 7.25svh), 64px);
   letter-spacing: -.044em;
   font-weight: 600;
   line-height: 1.04;
@@ -52,20 +58,22 @@
 .support-hero img {
   grid-area: 1 / 2 / 4 / 3;
   width: 100%;
+  max-height: 46svh;
+  object-fit: contain;
   mask-image: radial-gradient(ellipse 65% 64%, black 72%, transparent);
 }
 .demo-lead {
   font-size: clamp(15px, 1.2vw, 17px);
   max-width: 26em;
   color: #b6c0cc;
-  margin: 1.2em 0 1.6em;
+  margin-block: min(1.2em, 2svh) min(1.6em, 3svh);
   text-wrap: pretty;
 }
 .demo-welcome-actions { align-self: start; }
 .demo-welcome-actions button { min-height: 46px; padding-inline: 20px; font-weight: 500; }
 .demo-welcome-actions button:first-child { font-weight: 600; }
 .support-hero [role="alert"] { grid-column: 1 / -1; margin-block: 12px; }
-.support-examples h3 { margin-bottom: 14px; font-size: 19px; font-weight: 600; }
+.support-examples h3 { margin-bottom: min(14px, var(--welcome-gap)); font-size: 19px; font-weight: 600; }
 .support-examples ul, .support-live, .support-recap {
   display: grid;
   gap: 16px;
@@ -77,6 +85,7 @@
   border: 1px solid var(--border);
   border-radius: 14px;
 }
+.support-examples li { padding-block: max(12px, var(--welcome-gap)); }
 .support-examples h4 { font-size: 16px; font-weight: 600; }
 .support-examples h4 svg, .support-card h3 svg {
   color: var(--support-accent);
@@ -84,7 +93,7 @@
   width: 20px;
 }
 .support-examples p {
-  margin-top: 12px;
+  margin-top: calc(var(--welcome-gap) / 2);
   color: #bdc7d3;
   line-height: 1.5;
   font-size: clamp(14px, 1.1vw, 16px);
@@ -92,8 +101,8 @@
 }
 .demo-welcome .support-desk {
   border-top: 1px solid var(--border);
-  margin-top: 24px;
-  padding-block: 12px;
+  margin-top: var(--welcome-gap);
+  padding-block: calc(var(--welcome-gap) / 2);
 }
 .support-tools { flex-wrap: wrap; gap: 4px 22px; font-size: 13px; }
 .support-tools > details[open] { width: 100%; }
@@ -110,7 +119,7 @@
 .support-tools summary, .support-card summary { cursor: pointer; }
 .support-tools summary:hover, .support-card summary:hover { color: var(--support-accent); }
 .support-boundary { margin-left: auto; color: var(--muted-foreground); }
-.demo-use-case-request { text-align: center; }
+.demo-use-case-request { text-align: center; margin-top: calc(var(--welcome-gap) / 2); }
 .support-live, .support-recap {
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: clamp(20px, 4vw, 64px);
@@ -186,10 +195,11 @@
   .demo-identity h1 { font-size: 13px; }
   .demo-identity p { font-size: 11px; }
   .demo-workspace { width: 90%; }
+  .demo-workspace:has(> .demo-welcome) { --welcome-gap: clamp(10px, 2svh, 20px); }
   .support-hero {
     grid-template-rows: auto;
     grid-template-columns: 68% 32%;
-    padding-block: 0 26px;
+    padding-block: 0 var(--welcome-gap);
   }
   .support-hero h2 { font-size: min(7vw, 38px); align-self: center; }
   .support-hero img { grid-row: 1; max-width: 150px; justify-self: end; }
@@ -201,15 +211,15 @@
     font-size: clamp(12px, 3.45vw, 14px);
     padding-inline: 6px;
   }
-  .demo-lead { max-width: none; font-size: 14px; }
+  .demo-lead { max-width: none; font-size: 14px; margin-block: 10px 14px; }
   .support-examples h3 { font-size: 16px; margin-bottom: 10px; }
   .support-examples ul, .support-recap { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .support-examples li { padding: 12px 12px 12px 44px; position: relative; }
+  .support-examples li { padding: 10px 12px 10px 44px; position: relative; }
   .support-examples h4 { font-size: 14px; }
   .support-examples h4 svg { position: absolute; left: 14px; }
   .support-examples p { margin-top: 2px; font-size: 13px; }
   .support-boundary { font-size: 12px; margin: 0; }
-  .demo-welcome .support-desk { margin-top: 16px; padding-block: 6px; }
+  .demo-welcome .support-desk { margin-top: 12px; padding-block: 6px; }
   .demo-use-case-request { font-size: 11px; }
   .support-live {
     grid-template-columns: minmax(0, 1fr);
