@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-A voice AI customer support demo built with Agora and Next.js. Discuss product or service questions, work through basic troubleshooting, and summarize your issue before contacting the seller or service provider.
+Troubleshoot Agora SDKs with links to official documentation. Use a sample profile to save and update demo tickets, schedule simulated follow-ups or request a simulated handoff.
 
 **[Try the live demo →](https://agora-customer-support-assistant-de.vercel.app/?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_live_demo_v1)**
 
@@ -21,10 +21,10 @@ A voice AI customer support demo built with Agora and Next.js. Discuss product o
 
 ## Features
 
-- **General support:** discuss product use, missing items, returns, delivery, billing, and account questions.
-- **Step-by-step troubleshooting:** describe the symptom and checks already completed, then discuss a safe next step.
-- **Follow-up questions:** clarify the issue and correct details during the conversation.
-- **Support recap:** ask for a summary of the issue, attempted checks, and questions for the seller or service provider.
+- **Developer support** — Discuss SDK errors, integration options and official sources.
+- **Demo tickets** — Review browser history, add notes, adjust priority and status, or schedule a follow-up.
+- **Escalation** — See a simulated queue assignment and notification in the outbox.
+
 - **Voice and transcript:** speak naturally and follow the conversation in text.
 - **Feedback:** after a call, tell us how it went and what you want to build. If the demo is not your use case, choose **Don't see your use case?** under the start button. For a self-hosted demo, configure delivery in `lib/submit-feedback.ts` to collect responses.
 
@@ -120,10 +120,11 @@ flowchart TB
   Browser -->|Start and stop requests| Server[Next.js server]
   Server -->|RTC and RTM tokens| Browser
   Server -->|Start and stop| Agent
-  Reference[Bundled scenario reference] -->|Prompt context| Server
+  Agent -->|Support tools| Server
+  Server -->|Verified results| Agent
 ```
 
-Next.js issues browser tokens and supplies the scenario instructions when starting the Agora Agent. Conversation behavior is prompt-driven; no live business system is connected. See [ARCHITECTURE.md](ARCHITECTURE.md) for details.
+Next.js issues browser tokens and supplies the scenario instructions when starting the Agora Agent. Server tools validate requests and the browser stores simulated records. No live CRM is connected. See [ARCHITECTURE.md](ARCHITECTURE.md) for details.
 
 <a id="faq-and-limitations"></a>
 
@@ -135,11 +136,7 @@ No. You can try the demo with your Agora project and the bundled support guidanc
 
 ### What should I tell the assistant?
 
-Name the product or service, describe the problem, and mention what you have already tried. For a return or delivery question, share the relevant message or policy rather than an account identifier. Try “My headphones will not connect. I already tried restarting them.”
-
-### Why does it ask me to check with the seller?
-
-The assistant has no access to your order or the seller’s product manuals and policies. It can help explain details you provide and prepare the question to ask, but it cannot verify eligibility or issue a refund.
+Try “I joined a web call but can’t hear anyone. What should I check?” Select a sample customer, request a ticket and confirm its details. No real help desk receives the ticket.
 
 ### Why can’t I start a voice session?
 
@@ -168,3 +165,17 @@ Licensed under the [MIT License](LICENSE). Retain the [third-party notices](THIR
 - **[Recipes](https://recipes.agora.io/):** Explore more Agora demos and integrations.
 - **[Docs](https://docs.agora.io/en/ai):** Learn how to build and extend voice agents.
 - **[Console](https://console.agora.io/):** Create projects and manage credentials and usage.
+
+## Start with Agora CLI
+
+With Node.js 24, pnpm 9.15.9 and the authenticated Agora CLI, choose an existing project with RTC, Signaling and Conversational AI enabled. Replace `PROJECT_NAME` with its name.
+
+```sh
+agora init my-app --recipe agora-customer-support-assistant-demo --project "PROJECT_NAME"
+cd my-app
+pnpm install --frozen-lockfile
+```
+
+Keep the CLI-generated `.env.local`. For local voice tools set `SUPPORT_TOOL_ORIGIN` to a public HTTPS origin forwarding to this app, then restart. The hosted agent cannot reach localhost. When the callback resolves to localhost the invite omits the support tools. Public deployments default to the incoming origin. Run `pnpm run dev` and open http://localhost:3000.
+
+For an embedded preview, append `?embed=true` and delegate microphone access with `allow="microphone"` on an HTTPS iframe. Start voice explicitly. End the session before leaving. If microphone permissions or storage are blocked, open the demo in a new tab.
