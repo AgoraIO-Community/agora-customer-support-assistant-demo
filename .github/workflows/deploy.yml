@@ -21,6 +21,7 @@ jobs:
       OVERLAY_SHA: 6d5061960bcf99fb870ec2845b1e260147b50ef2
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      NEXT_PUBLIC_RECIPE_URL: https://recipes.agora.io/recipes/agora-customer-support-assistant-demo
     steps:
       - uses: actions/checkout@v4
         with:
