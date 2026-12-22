@@ -338,8 +338,8 @@ async function verifyRealTokenLifetimes() {
     inspect(path.endsWith('/sessions/ephemeral') ? 'start-rest' : 'stop-rest', authorization.slice('agora token='.length).replace(/^"|"$/g, ''));
     if (path.endsWith('/sessions/ephemeral')) {
       const body = JSON.parse(String(init?.body));
-      // agora-agents 3.0.0 cannot serialize tts.skip_patterns, so the v3 payload omits it.
-      assert(body.agent.pipeline.tts.skip_patterns === undefined, 'v3 payload must not carry the v2 numeric skip pattern');
+      // The Agent's TTS must skip the structured JSON decision (v2 skipPatterns: [5]).
+      assertStrict.deepEqual(body.agent.pipeline.tts.skip_patterns, ['curly_braces'], 'v3 start payload must carry tts.skip_patterns: [\'curly_braces\']');
       const services = inspect('agent-rtc-rtm', body.transport.token);
       const uid = body.transport.uid;
       assertStrict.equal(services.find(s => s.service_type() === 1)?.__uid?.toString(), uid);

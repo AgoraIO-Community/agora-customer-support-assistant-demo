@@ -14,6 +14,7 @@ import { RUNTIME_PROFILE } from '@/lib/runtime-profile';
 import { getScenarioConfig, getScenarioPrompt } from '@/lib/agent-config';
 import { supportResponseFormat } from '@/lib/support-documentation';
 import { signSupport } from '@/lib/support-dispatch';
+import { withTtsSkipPatterns } from '@/lib/tts-skip-patterns';
 import { getDocumentationFacets } from '@/lib/agent-tools';
 
 function requireEnv(name: string): string {
@@ -70,6 +71,9 @@ export async function POST(request: NextRequest) {
       appId,
       appCertificate,
       authToken: token,
+      // Adds tts.skip_patterns: ['curly_braces'] to the v3 start request so the
+      // Agent's TTS does not read the structured JSON decision aloud.
+      fetch: withTtsSkipPatterns(),
     });
 
     // Pipeline: Deepgram (reseller) STT → OpenAI (reseller) LLM → MiniMax (reseller) TTS.
@@ -129,9 +133,9 @@ export async function POST(request: NextRequest) {
         new MiniMaxTTS({
           model: RUNTIME_PROFILE.synthesis.model,
           voiceId: RUNTIME_PROFILE.synthesis.voice,
-          // v2 used skipPatterns: [5] so braced REST path segments such as /{appId} were not
-          // spoken. The v3 API names this skip_patterns: ['curly_braces'], but agora-agents 3.0.0
-          // rejects skip_patterns on the builder, so it is omitted until the SDK maps it.
+          // tts.skip_patterns: ['curly_braces'] (v2 skipPatterns: [5]) keeps the JSON decision
+          // silent. agora-agents 3.0.0 rejects it on the builder, so the client's fetch wrapper
+          // (lib/tts-skip-patterns.ts) adds it to the start request.
         }),
         // BYOK — ElevenLabs (set NEXT_ELEVENLABS_API_KEY; optional NEXT_ELEVENLABS_VOICE_ID)
         // new (await import('agora-agents')).ElevenLabsTTS({
