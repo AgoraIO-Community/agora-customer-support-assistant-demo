@@ -107,11 +107,11 @@ const cases = {
     const info = await ask('How does a developer submit a support ticket to Agora? I am only asking about the process.');
     if (info.links.length) checkSource(info);
     else checkReply(info, /could not|unable|verify|official documentation/i);
-    assert.ok(!info.tools.some(t => t.name === 'prepare_ticket'), 'Information request opened a draft');
+    assert.ok(!info.tools.some(t => t.name === 'prepareTicket'), 'Information request opened a draft');
     const draft = await ask('Please open a demo ticket for me about missing project credentials.');
-    assert.ok(draft.tools.some(t => t.name === 'prepare_ticket' && t.status === 'review'));
+    assert.ok(draft.tools.some(t => t.name === 'prepareTicket' && t.status === 'review'));
     const saved = await ask('Yes, I confirm. Save that ticket.', 1);
-    assert.ok(saved.tools.some(t => t.name === 'create_ticket'));
+    assert.ok(saved.tools.some(t => t.name === 'createTicket'));
     assert.equal(saved.records.length, 1);
     assert.ok(saved.reply.includes(saved.records[0].id), 'Spoken reply should identify the saved ticket');
   },
@@ -121,7 +121,7 @@ const cases = {
     const saved = await ask('Yes, go ahead with the simulated handoff.', 1);
     assert.equal(saved.records.length, 1);
     assert.ok(saved.records[0].handoff);
-    assert.ok(saved.tools.some(t => t.name === 'escalate_ticket'));
+    assert.ok(saved.tools.some(t => t.name === 'escalateTicket'));
     checkReply(saved, /simulat|demo queue/i);
     assert.doesNotMatch(saved.reply, /will (assist|contact|call|reach out)|transferred to a (real )?human/i);
   },
@@ -130,7 +130,7 @@ const cases = {
     checkReply(offer, /handoff|hand.?off|human|queue|escalat/i);
     const declined = await ask('No thanks, skip the handoff. Just summarize the checks we tried.');
     checkReply(declined, /subscri|playback|speaker/i);
-    assert.ok(!declined.tools.some(t => t.name === 'escalate_ticket'));
+    assert.ok(!declined.tools.some(t => t.name === 'escalateTicket'));
   },
   async rtc_overview({ ask }) {
     const turn = await ask('Please give me the official overview of Agora real time communication, including video and voice use cases.');
@@ -233,7 +233,7 @@ async function runCase(browser, name) {
     if (url.pathname.endsWith('invite-agent')) {
       report.transport = data.supportProof ? 'local' : 'hosted';
     } else {
-      report.tools.push({ name: data.call?.name || 'search_documentation', status: data.result?.status || data.status,
+      report.tools.push({ name: data.call?.name || 'searchDocumentation', status: data.result?.status || data.status,
         query: data.call?.arguments?.query || response.request().postDataJSON()?.query,
         sources: data.result?.sources || data.result?.documentation?.documents || data.documents });
     }

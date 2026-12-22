@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   AgoraClient,
   Agent,
-  Area,
   DeepgramSTT,
   MiniMaxTTS,
   OpenAI,
@@ -15,6 +14,8 @@ import { RUNTIME_PROFILE } from '@/lib/runtime-profile';
 import { getScenarioConfig, getScenarioPrompt } from '@/lib/agent-config';
 import { supportResponseFormat } from '@/lib/support-documentation';
 import { signSupport } from '@/lib/support-dispatch';
+import { signAgentAction } from '@/lib/agent-actions';
+import { withTtsSkipPatterns } from '@/lib/tts-skip-patterns';
 import { getDocumentationFacets } from '@/lib/agent-tools';
 
 function requireEnv(name: string): string {
@@ -44,8 +45,8 @@ export async function POST(request: NextRequest) {
 
     // --- 2. Build and start the agent ---
 
-    // AgoraClient authenticates API calls to the Agora Conversational AI service.
-    // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
+    // AgoraClient authenticates API calls to the Agora Conversational AI v3 API
+    // (https://agents.api.agora.io by default).
     // Documentation and business tools are browser-owned. The browser already
     // owns the transcript, citation state and demo-ticket storage, so every
     // environment must use the structured decision path. Keeping production on
@@ -68,10 +69,12 @@ export async function POST(request: NextRequest) {
       TOKEN_LIFETIME_SECONDS, TOKEN_LIFETIME_SECONDS,
     );
     const client = new AgoraClient({
-      area: Area.US,
       appId,
       appCertificate,
       authToken: token,
+      // Adds tts.skip_patterns: ['curly_braces'] to the v3 start request so the
+      // Agent's TTS does not read the structured JSON decision aloud.
+      fetch: withTtsSkipPatterns(),
     });
 
     // Pipeline: Deepgram (reseller) STT → OpenAI (reseller) LLM → MiniMax (reseller) TTS.
@@ -80,39 +83,17 @@ export async function POST(request: NextRequest) {
       client,
       instructions: getScenarioPrompt(scenario.id) + '\nFor business operations choose the exact function name as action and put inputs in arguments. Set irrelevant arguments to null. For speaking and documentation decisions use arguments null.',
       greeting: scenario.greeting,
-      failureMessage: 'Please wait a moment.',
       // VAD controls how the agent detects the start and end of a user's turn.
       turnDetection: {
-        config: {
-          speech_threshold: 0.5,
-          start_of_speech: {
-            mode: 'vad',
-            vad_config: {
-              interrupt_duration_ms: 160, // ms of speech before interruption triggers
-              prefix_padding_ms: 300, // audio captured before speech is detected
-            },
-          },
-          end_of_speech: {
-            mode: 'vad',
-            vad_config: {
-              silence_duration_ms: 480, // ms of silence before turn ends
-            },
-          },
-        },
+        speechThreshold: 0.5,
+        // interruptDurationMs: ms of speech before interruption triggers
+        // prefixPaddingMs: audio captured before speech is detected
+        startOfSpeech: { type: 'vad', interruptDurationMs: 160, prefixPaddingMs: 300 },
+        // silenceDurationMs: ms of silence before the turn ends
+        endOfSpeech: { type: 'vad', silenceDurationMs: 480 },
       },
-      // RTM is required for transcript events in the browser client.
-      advancedFeatures: { enable_rtm: true, enable_tools: false },
-      // Required for browser RTM events:
-      // - data_channel: 'rtm' enables RTM delivery path for state/metrics/errors
-      // - enable_error_message emits AGENT_ERROR payloads
-      // - enable_metrics emits AGENT_METRICS latency payloads
-      parameters: {
-        // web client → ultra-low-latency chorus profile
-        audio_scenario: 'chorus',
-        data_channel: 'rtm',
-        enable_error_message: true,
-        enable_metrics: true,
-      },
+      // v3 sessions always deliver transcripts, state, metrics and errors over RTM,
+      // and enable tools whenever the LLM defines them.
     })
       .withStt(
         new DeepgramSTT({
@@ -129,7 +110,6 @@ export async function POST(request: NextRequest) {
       .withLlm(
         new OpenAI({
           model: RUNTIME_PROFILE.reasoning.model,
-          greetingMessage: scenario.greeting,
           failureMessage: 'Please wait a moment.',
           maxHistory: 50,
           params: {
@@ -143,19 +123,20 @@ export async function POST(request: NextRequest) {
         //   apiKey: requireEnv('NEXT_LLM_API_KEY'),
         //   url: requireEnv('NEXT_LLM_URL'),
         //   model: 'gpt-4o-mini',
-        //   greetingMessage: scenario.greeting,
         //   failureMessage: 'Please wait a moment.',
         //   maxHistory: 15,
         //   maxTokens: 1024,
         //   temperature: 0.7,
-        //   topP: 0.95,
+        //   topP: 0.9,
         // }),
       )
       .withTts(
         new MiniMaxTTS({
           model: RUNTIME_PROFILE.synthesis.model,
           voiceId: RUNTIME_PROFILE.synthesis.voice,
-          skipPatterns: [5],
+          // tts.skip_patterns: ['curly_braces'] (v2 skipPatterns: [5]) keeps the JSON decision
+          // silent. agora-agents 3.0.0 rejects it on the builder, so the client's fetch wrapper
+          // (lib/tts-skip-patterns.ts) adds it to the start request.
         }),
         // BYOK — ElevenLabs (set NEXT_ELEVENLABS_API_KEY; optional NEXT_ELEVENLABS_VOICE_ID)
         // new (await import('agora-agents')).ElevenLabsTTS({
@@ -173,15 +154,29 @@ export async function POST(request: NextRequest) {
       agentUid,
       remoteUids: [requester_id],
       idleTimeout: 30,
-      expiresIn: TOKEN_LIFETIME_SECONDS,
+      // Hard stop that matches the agent token lifetime (seconds).
+      maxDuration: TOKEN_LIFETIME_SECONDS,
+      audioScenario: 'chorus', // web client → ultra-low-latency chorus profile
       debug: false, // enable debug to show restful API calls in the console
     });
 
+    // start() returns the v3 session ID, which the stop route needs.
     const agentId = await session.start();
+
+    // The browser hands tool results to the model and speaks verified replies
+    // through /api/agent-inject and /api/agent-speak (v3 session :inject and
+    // :speak). This proof limits those routes to the session started here.
+    const actionProof = signAgentAction({
+      agentSessionId: agentId,
+      channel: channel_name,
+      uid: requester_id,
+      exp: Date.now() + TOKEN_LIFETIME_SECONDS * 1000,
+    });
 
     return NextResponse.json({
       agent_id: agentId,
       agent_uid: agentUid,
+      action_proof: actionProof,
       ...(browserOrchestrated ? { supportProof: sessionProof } : {}),
       create_ts: Math.floor(Date.now() / 1000),
       state: 'RUNNING',

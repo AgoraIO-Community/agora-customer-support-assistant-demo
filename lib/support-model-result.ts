@@ -22,8 +22,8 @@ function draftReviewForModel(result: ToolResult, transport: 'hosted' | 'local') 
   return {
     status, saved: false, draftId: draft.id, ...(draft.previousVersion ? { ticketId: draft.id } : {}),
     onConfirmation: draft.previousVersion
-      ? { tool: transport === 'hosted' ? 'confirm_reschedule' : 'update_ticket', arguments: { ticketId: draft.id, draftId: draft.id, confirmed: true } }
-      : { tool: 'create_ticket', arguments: { draftId: draft.id, confirmed: true } },
+      ? { tool: transport === 'hosted' ? 'confirmReschedule' : 'updateTicket', arguments: { ticketId: draft.id, draftId: draft.id, confirmed: true } }
+      : { tool: 'createTicket', arguments: { draftId: draft.id, confirmed: true } },
     issue: draft.issue, priority: draft.priority, note: draft.note,
     ...(proposedWindow ? { proposedWindow: { startsAt: draft.startsAt, label: proposedWindow } } : {}),
     message,
@@ -41,7 +41,7 @@ function ticketDetails(ticket: SupportCase) {
 
 export function supportResultForModel(call: ToolCall, result: ToolResult, transport: 'hosted' | 'local') {
   const { status, ticket, pendingWindow } = result;
-  if (call.name === 'search_documentation' || call.name === 'cite_documentation') return result;
+  if (call.name === 'searchDocumentation' || call.name === 'citeDocumentation') return result;
 
   const review = draftReviewForModel(result, transport);
   if (review) return review;
@@ -50,7 +50,7 @@ export function supportResultForModel(call: ToolCall, result: ToolResult, transp
     return { status, saved: false, offeredWindows,
       message: result.message + ' No changes have been saved. Would you prefer '
         + offeredWindows.slice(0, 2).map(w => w.label).join(' or ') + '?',
-      onSelection: { tool: 'select_follow_up_window', arguments: { windowId: 'Copy the chosen id from offeredWindows.' } },
+      onSelection: { tool: 'selectFollowUpWindow', arguments: { windowId: 'Copy the chosen id from offeredWindows.' } },
       instruction: 'Offer only available options. Wait for the caller to choose and use onSelection. Ask to save only after review.' };
   }
   if (status === 'profile') {
@@ -65,12 +65,12 @@ export function supportResultForModel(call: ToolCall, result: ToolResult, transp
     const { id, handoff } = ticket;
     let message = 'Demo ticket ' + id + ' was saved in this browser.';
     if (result.replayed) {
-      message = call.name === 'escalate_ticket' ? 'The simulated handoff for demo ticket ' + id + ' was already recorded. No human agent was contacted.'
+      message = call.name === 'escalateTicket' ? 'The simulated handoff for demo ticket ' + id + ' was already recorded. No human agent was contacted.'
         : 'The change to demo ticket ' + id + ' was already saved.';
-    } else if (call.name === 'escalate_ticket' && handoff) {
+    } else if (call.name === 'escalateTicket' && handoff) {
       message = 'Demo ticket ' + id + ' was recorded in the simulated ' + handoff.queue
         + ' queue. No human agent was contacted. Summary: ' + handoff.summary;
-    } else if (call.name === 'update_ticket' && !call.arguments.draftId) {
+    } else if (call.name === 'updateTicket' && !call.arguments.draftId) {
       if (call.arguments.status) message = 'Demo ticket ' + id + ' is now ' + ticket.status + '.';
       if (call.arguments.priority) message += ' Priority is ' + ticket.priority + '.';
       if (call.arguments.note) message += ' The note was added.';

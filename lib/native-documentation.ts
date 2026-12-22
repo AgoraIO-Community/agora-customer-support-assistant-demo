@@ -5,7 +5,7 @@ import { toolError, type ToolCall, type DocumentState, type ToolResult } from '.
 
 export async function runDocumentationTool(call: ToolCall, previous?: DocumentState, callerTurn = '', callerText = ''): Promise<ToolResult> {
   const args = call.arguments;
-  if (call.name === 'cite_documentation') {
+  if (call.name === 'citeDocumentation') {
     const reference = Number(args.reference);
     const answer = String(args.answer ?? '').trim();
     const quote = String(args.quote ?? '').trim();

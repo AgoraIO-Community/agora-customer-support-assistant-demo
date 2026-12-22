@@ -29,23 +29,23 @@ export function supportSession(token: unknown): Session | undefined {
 export const SUPPORT_SENDER = 'support-desk';
 export function supportDefinitions(origin: string, session: string): LlmTool[] {
   const publicNames: Partial<Record<ToolName, string>> = {
-    prepare_ticket: 'prepare_new_ticket',
-    escalate_ticket: 'record_simulated_handoff',
+    prepareTicket: 'prepareNewTicket',
+    escalateTicket: 'recordSimulatedHandoff',
   };
   const tools = (Object.keys(hostedToolFields) as ToolName[]).map(name => {
-    const fields = name === 'update_ticket' ? ['ticketId', 'status', 'priority', 'note'] : hostedToolFields[name];
+    const fields = name === 'updateTicket' ? ['ticketId', 'status', 'priority', 'note'] : hostedToolFields[name];
     return defineTool(publicNames[name] ?? name, name, fields, descriptions[name]);
   });
-  tools.push(defineTool('confirm_reschedule', 'update_ticket', ['ticketId', 'draftId', 'confirmed'],
+  tools.push(defineTool('confirmReschedule', 'updateTicket', ['ticketId', 'draftId', 'confirmed'],
     'Save a reviewed change to a follow-up time after the caller confirms it on a later turn.'));
   return tools;
 
   function defineTool(functionName: string, name: ToolName, fields: readonly string[], description: string): LlmTool {
     const properties = Object.fromEntries(fields.map(k => [k, { type: ['confirmed','quickstart','overview','integration'].includes(k) ? 'boolean' : 'string',
-      ...(k === 'followUpMode' ? { enum: name === 'prepare_reschedule' ? followUpModes.slice(1) : followUpModes, description: help[k] }
+      ...(k === 'followUpMode' ? { enum: name === 'prepareReschedule' ? followUpModes.slice(1) : followUpModes, description: help[k] }
         : k === 'mode' ? { enum: ['new','continue','refine','correct'] } : k === 'queue' ? { enum: queues } : k === 'status' ? { enum: ['', 'open', 'resolved'] }
         : k === 'priority' ? { enum: ['', 'low', 'normal', 'high'] } : { description: help[k] }) }]));
-    const search = name === 'search_documentation';
+    const search = name === 'searchDocumentation';
     // A missing placeholder prevents the hosted executor from sending the POST.
     // Pass the search object intact so optional filters can be absent.
     const parameters: LlmTool['function']['parameters'] = search

@@ -203,6 +203,7 @@ export default function LandingPage() {
         agentId: agentData?.agent_id,
         agentUid: agentData?.agent_uid,
         supportProof: agentData?.supportProof,
+        actionProof: agentData?.action_proof,
         startedAt: Date.now(),
       });
       setShowConversation(true);

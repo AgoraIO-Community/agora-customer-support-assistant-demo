@@ -24,30 +24,30 @@ export const followUpModes = ['none', 'next_available', 'selected'] as const;
 type Priority = NonNullable<SupportCase['priority']>;
 export const queues = ['Technical Support', 'Account Support', 'Customer Care'] as const;
 export const toolFields = {
-  lookup_customer: [],
-  prepare_ticket: ['summary', 'note', 'priority', 'followUpMode', 'followUp'],
-  select_follow_up_window: ['windowId'],
-  review_ticket: [],
-  cancel_draft: [],
-  create_ticket: ['draftId', 'confirmed'],
-  get_ticket: ['ticketId'],
-  update_ticket: ['ticketId', 'note', 'priority', 'status', 'draftId', 'confirmed'],
-  prepare_reschedule: ['ticketId', 'followUpMode', 'followUp'],
-  escalate_ticket: ['ticketId', 'summary', 'reason', 'queue'],
+  lookupCustomer: [],
+  prepareTicket: ['summary', 'note', 'priority', 'followUpMode', 'followUp'],
+  selectFollowUpWindow: ['windowId'],
+  reviewTicket: [],
+  cancelDraft: [],
+  createTicket: ['draftId', 'confirmed'],
+  getTicket: ['ticketId'],
+  updateTicket: ['ticketId', 'note', 'priority', 'status', 'draftId', 'confirmed'],
+  prepareReschedule: ['ticketId', 'followUpMode', 'followUp'],
+  escalateTicket: ['ticketId', 'summary', 'reason', 'queue'],
 } as const;
 export const descriptions: Record<ToolName, string> = {
-  search_documentation: 'Search official Agora documentation for product questions, troubleshooting, SDK requirements or how to do something. No customer or ticket is needed.',
-  cite_documentation: 'Verify a source number and verbatim excerpt supporting the spoken answer. After verification say the returned answer to the caller.',
-  lookup_customer: 'Only for a customer record or ticket operation. Load the fictional name/email selected on the page, profile and history. No identity arguments.',
-  prepare_ticket: 'Prepare or edit an unsaved ticket. Include only the support problem in summary. Keep scheduling in the follow-up fields. Read the review and wait for confirmation.',
-  select_follow_up_window: 'Apply an offered window ID to the current draft. Read the new proposal and wait for a separate confirmation.',
-  review_ticket: 'Show the pending draft and follow-up time without changing or confirming it.',
-  cancel_draft: 'Discard the current draft only when the caller explicitly asks to discard it or agrees to the discard question. Looking up or mentioning another ticket keeps the draft.',
-  create_ticket: 'Save the exact reviewed draft only after explicit confirmation.',
-  get_ticket: 'Look up the specified six-digit CS ticket and its calendar window.',
-  prepare_reschedule: 'Change the time of a saved ticket identified by the caller. For a new ticket or any clarification during intake continue preparing the new ticket.',
-  update_ticket: 'Apply an explicitly requested change to a saved ticket immediately. Use resolved to close it or open to reopen it. Supply the ticket number and requested changes. Leave unrelated change fields empty.',
-  escalate_ticket: 'Record a simulated handoff in this browser when a person is requested or an offered escalation is accepted. No human is contacted. Empty ticketId opens a demo ticket.',
+  searchDocumentation: 'Search official Agora documentation for product questions, troubleshooting, SDK requirements or how to do something. No customer or ticket is needed.',
+  citeDocumentation: 'Verify a source number and verbatim excerpt supporting the spoken answer. After verification say the returned answer to the caller.',
+  lookupCustomer: 'Only for a customer record or ticket operation. Load the fictional name/email selected on the page, profile and history. No identity arguments.',
+  prepareTicket: 'Prepare or edit an unsaved ticket. Include only the support problem in summary. Keep scheduling in the follow-up fields. Read the review and wait for confirmation.',
+  selectFollowUpWindow: 'Apply an offered window ID to the current draft. Read the new proposal and wait for a separate confirmation.',
+  reviewTicket: 'Show the pending draft and follow-up time without changing or confirming it.',
+  cancelDraft: 'Discard the current draft only when the caller explicitly asks to discard it or agrees to the discard question. Looking up or mentioning another ticket keeps the draft.',
+  createTicket: 'Save the exact reviewed draft only after explicit confirmation.',
+  getTicket: 'Look up the specified six-digit CS ticket and its calendar window.',
+  prepareReschedule: 'Change the time of a saved ticket identified by the caller. For a new ticket or any clarification during intake continue preparing the new ticket.',
+  updateTicket: 'Apply an explicitly requested change to a saved ticket immediately. Use resolved to close it or open to reopen it. Supply the ticket number and requested changes. Leave unrelated change fields empty.',
+  escalateTicket: 'Record a simulated handoff in this browser when a person is requested or an offered escalation is accepted. No human is contacted. Empty ticketId opens a demo ticket.',
 };
 export const help: Record<string, string> = {
   alternate: 'A concise alternative English documentation term for the initial request. Empty if none.',
@@ -97,8 +97,8 @@ export function readLocalCall(command: { action?: unknown; arguments?: unknown }
 }
 export const hostedToolFields = {
   ...toolFields,
-  search_documentation: ['query', 'exampleMethod', 'alternate', 'productName', 'product', 'platform', 'code', 'quickstart', 'overview', 'integration', 'mode', 'changedDetail', 'lead'],
-  cite_documentation: ['reference', 'quote', 'answer'],
+  searchDocumentation: ['query', 'exampleMethod', 'alternate', 'productName', 'product', 'platform', 'code', 'quickstart', 'overview', 'integration', 'mode', 'changedDetail', 'lead'],
+  citeDocumentation: ['reference', 'quote', 'answer'],
 } as const;
 export type ToolName = keyof typeof hostedToolFields;
 export type ToolCall = { name: ToolName; arguments: Record<string, unknown> };
@@ -173,12 +173,12 @@ export function executeSupportTool(call: ToolCall, ctx: ToolContext, operation: 
   const customer = findSampleCustomer(ctx.identity);
   const legacy = ctx.tickets.find(t => t.id === str('ticketId') && !t.customerId);
   if (!customer) {
-    if (name === 'get_ticket' && legacy) return { status: 'found', message: 'Previously saved in this browser.', ticket: legacy };
+    if (name === 'getTicket' && legacy) return { status: 'found', message: 'Previously saved in this browser.', ticket: legacy };
     return { status: 'identity_needed', message: 'Select a fictional name and email in Customer profile.' };
   }
   const history = ctx.tickets.filter(t => t.customerId === customer.id);
   if (!history.some(t => t.id === customer.historyId)) history.push(seedHistory(customer));
-  if (name === 'lookup_customer') return { status: 'profile', message: 'Fictional profile found.', customer, history };
+  if (name === 'lookupCustomer') return { status: 'profile', message: 'Fictional profile found.', customer, history };
   // Resolve an already selected fictional identity as part of the requested
   // operation, so a missing prior lookup cannot lose the caller's intent.
   const linked = customer.id === ctx.customerId;
@@ -204,7 +204,7 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
     : undefined;
   if (draft && pending) return toolError('Review one draft at a time.');
   if (intake && ctx.callerTurn !== undefined && (!ctx.callerTurn || ctx.callerTurn === ctx.reviewedTurn) &&
-      ['prepare_ticket', 'prepare_reschedule', 'select_follow_up_window', 'create_ticket', 'cancel_draft', 'update_ticket'].includes(name)) {
+      ['prepareTicket', 'prepareReschedule', 'selectFollowUpWindow', 'createTicket', 'cancelDraft', 'updateTicket'].includes(name)) {
     if (pending) return requestWindow(pending, choicesFor(original));
     return { status: 'awaiting_confirmation', message: 'The caller has not spoken since the draft was prepared. Read back the existing draft and wait for their next turn.', draft };
   }
@@ -213,11 +213,11 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
   const replay = history.find(t => t.operations?.includes(operation));
   if (replay) return { status: 'saved', replayed: true, message: 'This operation was already saved.', ticket: replay };
   const fail = toolError;
-  if (name === 'cancel_draft') return { status: 'cancelled', draft: null, message: 'Draft cancelled.' };
-  if (name === 'review_ticket' && pending) return requestWindow(pending, choicesFor(original));
-  if (name === 'review_ticket' && draft?.followUpScheduled && !windows.includes(draft.startsAt)) return requestWindow(draft, choicesFor(original), true);
-  if (name === 'review_ticket') return draft ? { status: 'review', draft, message: draft.followUpScheduled ? describeWindow(draft.startsAt) : 'Pending ticket draft.' } : fail('No pending draft.');
-  if (name === 'get_ticket') return ticket ? { status: 'found', ticket, message: hasScheduledFollowUp(ticket) ? describeWindow(ticket.startsAt) : 'Ticket found.' } : fail('Ticket not found.');
+  if (name === 'cancelDraft') return { status: 'cancelled', draft: null, message: 'Draft cancelled.' };
+  if (name === 'reviewTicket' && pending) return requestWindow(pending, choicesFor(original));
+  if (name === 'reviewTicket' && draft?.followUpScheduled && !windows.includes(draft.startsAt)) return requestWindow(draft, choicesFor(original), true);
+  if (name === 'reviewTicket') return draft ? { status: 'review', draft, message: draft.followUpScheduled ? describeWindow(draft.startsAt) : 'Pending ticket draft.' } : fail('No pending draft.');
+  if (name === 'getTicket') return ticket ? { status: 'found', ticket, message: hasScheduledFollowUp(ticket) ? describeWindow(ticket.startsAt) : 'Ticket found.' } : fail('Ticket not found.');
   const priority = str('priority');
   if (priority && !['low','normal','high'].includes(priority)) return fail('Unknown priority.');
   const status = str('status');
@@ -244,14 +244,14 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
     const start = match?.startsAt ?? (legacy ? requestedWindow(offered.map(w => w.startsAt), id) : undefined);
     return propose(intake, start, original);
   };
-  if (name === 'select_follow_up_window') return selectWindow(str('windowId'));
-  if (name === 'prepare_ticket' || name === 'prepare_reschedule') {
-    if (name === 'prepare_reschedule' && !ticket) return fail('Use a saved ticket number for rescheduling. Continue new-ticket intake with the new-ticket tool.');
-    const previous = name === 'prepare_reschedule' ? ticket : undefined;
+  if (name === 'selectFollowUpWindow') return selectWindow(str('windowId'));
+  if (name === 'prepareTicket' || name === 'prepareReschedule') {
+    if (name === 'prepareReschedule' && !ticket) return fail('Use a saved ticket number for rescheduling. Continue new-ticket intake with the new-ticket tool.');
+    const previous = name === 'prepareReschedule' ? ticket : undefined;
     if (intake && (intake.previousVersion ? previous?.id !== intake.id : Boolean(previous))) {
       return { status: 'draft_in_progress', message: 'An unsaved draft is still open. Ask whether to keep it or discard it '
         + (previous ? 'to reschedule ' + previous.id : 'to start a new ticket')
-        + '. Only on explicit discard call cancel_draft first, then ' + (previous ? 'prepare_reschedule for ' + previous.id : 'start the new ticket') + '.' };
+        + '. Only on explicit discard call cancelDraft first, then ' + (previous ? 'prepareReschedule for ' + previous.id : 'start the new ticket') + '.' };
     }
     const requested = str('followUp');
     const mode = str('followUpMode');
@@ -283,10 +283,10 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
   }
   const at = now.toISOString();
   let record: SupportCase;
-  if (name === 'create_ticket' || (name === 'update_ticket' && str('draftId'))) {
-    if (!draft || str('draftId') !== draft.id || a.confirmed !== true) return fail(pending ? 'Choose an offered window with select_follow_up_window before asking for confirmation.' : 'A reviewed draft and caller confirmation are required.');
+  if (name === 'createTicket' || (name === 'updateTicket' && str('draftId'))) {
+    if (!draft || str('draftId') !== draft.id || a.confirmed !== true) return fail(pending ? 'Choose an offered window with selectFollowUpWindow before asking for confirmation.' : 'A reviewed draft and caller confirmation are required.');
     const prev = draft.previousVersion ? ticket : undefined;
-    if (name === 'update_ticket' ? (!prev || prev.id !== draft.id || prev.updatedAt !== draft.previousVersion)
+    if (name === 'updateTicket' ? (!prev || prev.id !== draft.id || prev.updatedAt !== draft.previousVersion)
       : (draft.previousVersion || ctx.tickets.some(t => t.id === draft.id))) return fail('Ticket changed. Review it again.');
     if (draft.followUpScheduled && !windows.includes(draft.startsAt)) return requestWindow(draft, choicesFor(prev), true);
     const fields = { id: draft.id, issue: draft.issue, steps: prev?.steps ?? (draft.note ? [draft.note] : []) };
@@ -295,7 +295,7 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
       : { ...fields, createdAt: at, updatedAt: at };
     if (!receipt) return fail('Review the follow-up window again.');
     record = { ...prev, ...receipt, followUpScheduled: draft.followUpScheduled, customerId: customer.id, priority: draft.priority, status: prev?.status ?? 'open' };
-  } else if (name === 'update_ticket') {
+  } else if (name === 'updateTicket') {
     if (!ticket || (!status && !note && !priority)) return fail('Choose a ticket and at least one change.');
     record = { ...ticket, customerId: customer.id, updatedAt: at, priority: (priority || ticket.priority || 'normal') as Priority,
       status: (status || ticket.status || 'open') as SupportCase['status'], notes: note ? [...(ticket.notes ?? []), note] : ticket.notes };
@@ -308,9 +308,9 @@ function executeForCustomer(call: ToolCall, ctx: ToolContext, operation: string,
       handoff: { queue, reason: str('reason'), summary: issue } };
   }
   record.operations = [...(record.operations ?? []), operation];
-  if (name === 'create_ticket' || name === 'escalate_ticket') {
-    record.notices = [...(record.notices ?? []), { kind: name === 'create_ticket' ? 'confirmation' : 'handoff', at,
-      text: name === 'create_ticket' ? record.id + ' opened: ' + record.issue : record.id + ' assigned to ' + record.handoff!.queue + ': ' + issue }];
+  if (name === 'createTicket' || name === 'escalateTicket') {
+    record.notices = [...(record.notices ?? []), { kind: name === 'createTicket' ? 'confirmation' : 'handoff', at,
+      text: name === 'createTicket' ? record.id + ' opened: ' + record.issue : record.id + ' assigned to ' + record.handoff!.queue + ': ' + issue }];
   }
   return { status: 'ready_to_save', message: 'Receipt validated. Browser storage confirmation required.', ticket: record,
     ...(draft?.id === record.id && str('draftId') ? { draft: null } : {}) };

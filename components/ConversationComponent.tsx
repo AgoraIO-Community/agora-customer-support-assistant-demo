@@ -15,10 +15,6 @@ import {
   AgoraVoiceAI,
   AgoraVoiceAIEvents,
   AgentState,
-  ChatMessagePriority,
-  ThinkThinkingAction,
-  ThinkSpeakingAction,
-  ThinkListeningAction,
   TurnStatus,
   MessageType,
   MessageSalStatus,
@@ -45,6 +41,7 @@ import { createTranscriptCitations } from '@/lib/transcript-citations';
 import { lookupDocumentationIssue } from '@/lib/documentation-issue';
 import type { DocumentState } from '@/lib/support-tools';
 import { createSupportClient, BUSINESS_RESULT } from '@/lib/support-client';
+import { createSessionActions } from '@/lib/session-actions';
 import { documentationFallback, supportResultForModel } from '@/lib/support-model-result';
 import { readLocalCall } from '@/lib/support-tools';
 import {
@@ -357,13 +354,12 @@ export default function ConversationComponent({
         const citations = createTranscriptCitations(Boolean(agoraData.supportProof));
         let latestTranscript: SupportTranscriptItem[] = [];
         let localCitation = 0;
+        // v3 session actions (REST :speak and :inject through same-origin routes).
+        // The toolkit's RTM think/speak peer messages are not consumed by v3 agents.
+        const actions = createSessionActions({ agentId: agoraData.agentId, actionProof: agoraData.actionProof });
         const speak = async (text: string, confirmation = false) => {
           try {
-            await ai.speak(agentUID, {
-              text,
-              priority: ChatMessagePriority.INTERRUPTED,
-              interruptable: !confirmation,
-            });
+            await actions.speak(text, { interruptable: !confirmation });
           } catch (error) {
             if (!cancelled) onSupportError('The assistant could not speak the reply. Please try again.');
             throw error;
@@ -390,12 +386,7 @@ export default function ConversationComponent({
           renderTranscript();
           void speak(spoken).catch(() => { citations.discard(operation); renderTranscript(); });
         };
-        const think = (message: object) => ai.think(agentUID, {
-          text: DOC_RESULT_PREFIX + JSON.stringify(message),
-          onListeningAction: ThinkListeningAction.APPEND,
-          onThinkingAction: ThinkThinkingAction.INTERRUPT,
-          onSpeakingAction: ThinkSpeakingAction.INTERRUPT,
-        });
+        const think = (message: object) => actions.inject(DOC_RESULT_PREFIX + JSON.stringify(message));
         function requestCurrentSearch() {
           const activeRound = round;
           if (!activeRound || activeRound.retriedSearchDecision) return false;
@@ -509,7 +500,7 @@ export default function ConversationComponent({
           active: () => !cancelled, callerTurn: () => callerTurn, callerText: () => callerText, display: onToolActivity,
           async acknowledge(entry, requestTurn) {
             const currentTurn = Boolean(requestTurn && requestTurn === callerTurn);
-            if (entry.call.name === 'search_documentation'
+            if (entry.call.name === 'searchDocumentation'
               && (entry.result.status === 'no_match' || entry.result.status === 'unavailable')) {
               if (currentTurn) {
                 finishRound();
@@ -517,7 +508,7 @@ export default function ConversationComponent({
               }
               return;
             }
-            if (entry.call.name === 'cite_documentation' && entry.result.status === 'cited' && entry.result.sources?.length) {
+            if (entry.call.name === 'citeDocumentation' && entry.result.status === 'cited' && entry.result.sources?.length) {
               if (requestTurn) {
                 citations.record(entry.operation, { caller: requestTurn, spoken: entry.result.message, references: entry.result.sources, snippet: entry.result.snippet });
                 renderTranscript();
@@ -539,16 +530,12 @@ export default function ConversationComponent({
             pendingBusinessReply = true;
             savedReceipt = result.status === 'saved' ? result.message : undefined;
             // Expose the durable outcome to the model only after local persistence.
-            await ai.think(agentUID, {
-              text: BUSINESS_RESULT + JSON.stringify({ operation: entry.operation, tool: entry.call.name,
-                callerRequest: round?.callerText,
-                instruction: result.status === 'profile'
-                  ? 'Customer identified. Continue the caller request now. For a person, call escalate_ticket with the reason and summary. An unrelated historical ticket is not the current issue.'
-                  : 'Answer the caller with this result. Do not repeat a completed tool call.',
-                ...result }),
-              onListeningAction: ThinkListeningAction.APPEND, onThinkingAction: ThinkThinkingAction.INTERRUPT,
-              onSpeakingAction: ThinkSpeakingAction.INTERRUPT,
-            });
+            await actions.inject(BUSINESS_RESULT + JSON.stringify({ operation: entry.operation, tool: entry.call.name,
+              callerRequest: round?.callerText,
+              instruction: result.status === 'profile'
+                ? 'Customer identified. Continue the caller request now. For a person, call escalateTicket with the reason and summary. An unrelated historical ticket is not the current issue.'
+                : 'Answer the caller with this result. Do not repeat a completed tool call.',
+              ...result }));
           },
         });
         const toolFailure = () => {
@@ -594,7 +581,7 @@ export default function ConversationComponent({
               const handoff = pendingHandoff;
               pendingHandoff = undefined;
               void receive(agoraData.channel + ':' + key, agoraData.supportProof!, {
-                name: 'escalate_ticket',
+                name: 'escalateTicket',
                 arguments: { ticketId: '', summary: handoff.summary, reason: handoff.reason, queue: 'Technical Support' },
               }).catch(toolFailure);
               continue;

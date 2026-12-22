@@ -13,7 +13,7 @@ export async function POST(req: Request) {
     const call = request.local ? body.call : request.call;
     const operation = request.local ? body.operation : request.operation;
     if (!validCall(call) || typeof operation !== 'string') return Response.json({ error: 'Invalid tool call.' }, { status: 400 });
-    const result = call.name === 'search_documentation' || call.name === 'cite_documentation'
+    const result = call.name === 'searchDocumentation' || call.name === 'citeDocumentation'
       ? await runDocumentationTool(call, body.context?.documentation, body.context?.callerTurn, body.context?.callerText)
       : executeSupportTool(call, body.context, operation);
     const { documentation: _state, ...modelResult } = result;
