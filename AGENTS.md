@@ -30,7 +30,7 @@ Provide general customer support for product or service questions, troubleshooti
 
 The agent uses named tools to look up fictional profiles, prepare and confirm ticket drafts, update notes, priority or status, and record simulated human handoffs. Keep model acknowledgments after the browser save. Saved cases can be retrieved and rescheduled by number in the same browser. Use sample details. Real orders, callbacks, payments, shipments and account changes require the provider’s official support channels.
 
-Preserve a single draft through lookup and time selection. Use select_follow_up_window with an offered ID and confirm on a later turn. Store the issue separately from the schedule. Use lib/support-model-result.ts for both transports. Include the ticket number in the first sentence of the saved receipt and omit unscheduled windows.
+Preserve a single draft through lookup and time selection. Use selectFollowUpWindow with an offered ID and confirm on a later turn. Store the issue separately from the schedule. Use lib/support-model-result.ts for both transports. Include the ticket number in the first sentence of the saved receipt and omit unscheduled windows.
 
 ## Start here
 

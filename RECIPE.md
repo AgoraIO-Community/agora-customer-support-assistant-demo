@@ -20,7 +20,7 @@ Ask to open a demo ticket. A follow-up is optional. For a simulated follow-up, a
 
 The model invokes named support tools. The server validates them, and the browser saves confirmed changes and displays receipts and simulated notifications.
 
-Next.js 16, React 19, TypeScript, agora-agents, Agora RTC/RTM and the adopted agent-ui components provide the existing voice lifecycle.
+Next.js 16, React 19, TypeScript, agora-agents 3 (Conversational AI v3 API), Agora RTC/RTM and the adopted agent-ui components provide the existing voice lifecycle.
 
 ## 4. Prerequisites & Configuration
 

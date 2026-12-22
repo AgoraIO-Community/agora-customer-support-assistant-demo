@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   AgoraClient,
   Agent,
-  Area,
   DeepgramSTT,
   MiniMaxTTS,
   OpenAI,
@@ -44,8 +43,8 @@ export async function POST(request: NextRequest) {
 
     // --- 2. Build and start the agent ---
 
-    // AgoraClient authenticates API calls to the Agora Conversational AI service.
-    // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
+    // AgoraClient authenticates API calls to the Agora Conversational AI v3 API
+    // (https://agents.api.agora.io by default).
     // Documentation and business tools are browser-owned. The browser already
     // owns the transcript, citation state and demo-ticket storage, so every
     // environment must use the structured decision path. Keeping production on
@@ -68,7 +67,6 @@ export async function POST(request: NextRequest) {
       TOKEN_LIFETIME_SECONDS, TOKEN_LIFETIME_SECONDS,
     );
     const client = new AgoraClient({
-      area: Area.US,
       appId,
       appCertificate,
       authToken: token,
@@ -80,39 +78,17 @@ export async function POST(request: NextRequest) {
       client,
       instructions: getScenarioPrompt(scenario.id) + '\nFor business operations choose the exact function name as action and put inputs in arguments. Set irrelevant arguments to null. For speaking and documentation decisions use arguments null.',
       greeting: scenario.greeting,
-      failureMessage: 'Please wait a moment.',
       // VAD controls how the agent detects the start and end of a user's turn.
       turnDetection: {
-        config: {
-          speech_threshold: 0.5,
-          start_of_speech: {
-            mode: 'vad',
-            vad_config: {
-              interrupt_duration_ms: 160, // ms of speech before interruption triggers
-              prefix_padding_ms: 300, // audio captured before speech is detected
-            },
-          },
-          end_of_speech: {
-            mode: 'vad',
-            vad_config: {
-              silence_duration_ms: 480, // ms of silence before turn ends
-            },
-          },
-        },
+        speechThreshold: 0.5,
+        // interruptDurationMs: ms of speech before interruption triggers
+        // prefixPaddingMs: audio captured before speech is detected
+        startOfSpeech: { type: 'vad', interruptDurationMs: 160, prefixPaddingMs: 300 },
+        // silenceDurationMs: ms of silence before the turn ends
+        endOfSpeech: { type: 'vad', silenceDurationMs: 480 },
       },
-      // RTM is required for transcript events in the browser client.
-      advancedFeatures: { enable_rtm: true, enable_tools: false },
-      // Required for browser RTM events:
-      // - data_channel: 'rtm' enables RTM delivery path for state/metrics/errors
-      // - enable_error_message emits AGENT_ERROR payloads
-      // - enable_metrics emits AGENT_METRICS latency payloads
-      parameters: {
-        // web client → ultra-low-latency chorus profile
-        audio_scenario: 'chorus',
-        data_channel: 'rtm',
-        enable_error_message: true,
-        enable_metrics: true,
-      },
+      // v3 sessions always deliver transcripts, state, metrics and errors over RTM,
+      // and enable tools whenever the LLM defines them.
     })
       .withStt(
         new DeepgramSTT({
@@ -129,7 +105,6 @@ export async function POST(request: NextRequest) {
       .withLlm(
         new OpenAI({
           model: RUNTIME_PROFILE.reasoning.model,
-          greetingMessage: scenario.greeting,
           failureMessage: 'Please wait a moment.',
           maxHistory: 50,
           params: {
@@ -143,19 +118,20 @@ export async function POST(request: NextRequest) {
         //   apiKey: requireEnv('NEXT_LLM_API_KEY'),
         //   url: requireEnv('NEXT_LLM_URL'),
         //   model: 'gpt-4o-mini',
-        //   greetingMessage: scenario.greeting,
         //   failureMessage: 'Please wait a moment.',
         //   maxHistory: 15,
         //   maxTokens: 1024,
         //   temperature: 0.7,
-        //   topP: 0.95,
+        //   topP: 0.9,
         // }),
       )
       .withTts(
         new MiniMaxTTS({
           model: RUNTIME_PROFILE.synthesis.model,
           voiceId: RUNTIME_PROFILE.synthesis.voice,
-          skipPatterns: [5],
+          // v2 used skipPatterns: [5] so braced REST path segments such as /{appId} were not
+          // spoken. The v3 API names this skip_patterns: ['curly_braces'], but agora-agents 3.0.0
+          // rejects skip_patterns on the builder, so it is omitted until the SDK maps it.
         }),
         // BYOK — ElevenLabs (set NEXT_ELEVENLABS_API_KEY; optional NEXT_ELEVENLABS_VOICE_ID)
         // new (await import('agora-agents')).ElevenLabsTTS({
@@ -173,10 +149,13 @@ export async function POST(request: NextRequest) {
       agentUid,
       remoteUids: [requester_id],
       idleTimeout: 30,
-      expiresIn: TOKEN_LIFETIME_SECONDS,
+      // Hard stop that matches the agent token lifetime (seconds).
+      maxDuration: TOKEN_LIFETIME_SECONDS,
+      audioScenario: 'chorus', // web client → ultra-low-latency chorus profile
       debug: false, // enable debug to show restful API calls in the console
     });
 
+    // start() returns the v3 session ID, which the stop route needs.
     const agentId = await session.start();
 
     return NextResponse.json({

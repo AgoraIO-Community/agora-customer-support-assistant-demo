@@ -49,13 +49,13 @@ async function main() {
       assert.equal(result.agent_id, 'conversation-only-agent');
       assert.equal((openSupport(result.supportProof) as { local?: boolean }).local, true);
       const actual = captured as unknown as Agent;
-      assert.equal(actual.advancedFeatures?.enable_rtm, true);
-      assert.equal(actual.advancedFeatures?.enable_tools, false);
+      assert.equal(actual.turnDetection?.startOfSpeech?.type, 'vad', 'v3 turn detection uses the flat startOfSpeech shape');
       assert.equal(actual.llm?.tools, undefined);
       assert.equal(actual.llm?.max_history, 50);
       assert.deepEqual(actual.llm?.params?.response_format, supportResponseFormat(['new-index-facet'], true));
       assert.equal(actual.llm?.params?.parallel_tool_calls, undefined);
-      assert.deepEqual(actual.tts?.skip_patterns, [5]);
+      // agora-agents 3.0.0 cannot serialize tts skip patterns (v2 [5] = v3 'curly_braces'), so none are configured.
+      assert.equal(actual.tts?.skip_patterns, undefined);
       assert.deepEqual((sessionOptions as { remoteUids: string[] }).remoteUids, ['voice-user']);
       assert.ok(actual.instructions?.startsWith(getScenarioPrompt(config.id)));
     }

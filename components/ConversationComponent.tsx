@@ -509,7 +509,7 @@ export default function ConversationComponent({
           active: () => !cancelled, callerTurn: () => callerTurn, callerText: () => callerText, display: onToolActivity,
           async acknowledge(entry, requestTurn) {
             const currentTurn = Boolean(requestTurn && requestTurn === callerTurn);
-            if (entry.call.name === 'search_documentation'
+            if (entry.call.name === 'searchDocumentation'
               && (entry.result.status === 'no_match' || entry.result.status === 'unavailable')) {
               if (currentTurn) {
                 finishRound();
@@ -517,7 +517,7 @@ export default function ConversationComponent({
               }
               return;
             }
-            if (entry.call.name === 'cite_documentation' && entry.result.status === 'cited' && entry.result.sources?.length) {
+            if (entry.call.name === 'citeDocumentation' && entry.result.status === 'cited' && entry.result.sources?.length) {
               if (requestTurn) {
                 citations.record(entry.operation, { caller: requestTurn, spoken: entry.result.message, references: entry.result.sources, snippet: entry.result.snippet });
                 renderTranscript();
@@ -543,7 +543,7 @@ export default function ConversationComponent({
               text: BUSINESS_RESULT + JSON.stringify({ operation: entry.operation, tool: entry.call.name,
                 callerRequest: round?.callerText,
                 instruction: result.status === 'profile'
-                  ? 'Customer identified. Continue the caller request now. For a person, call escalate_ticket with the reason and summary. An unrelated historical ticket is not the current issue.'
+                  ? 'Customer identified. Continue the caller request now. For a person, call escalateTicket with the reason and summary. An unrelated historical ticket is not the current issue.'
                   : 'Answer the caller with this result. Do not repeat a completed tool call.',
                 ...result }),
               onListeningAction: ThinkListeningAction.APPEND, onThinkingAction: ThinkThinkingAction.INTERRUPT,
@@ -594,7 +594,7 @@ export default function ConversationComponent({
               const handoff = pendingHandoff;
               pendingHandoff = undefined;
               void receive(agoraData.channel + ':' + key, agoraData.supportProof!, {
-                name: 'escalate_ticket',
+                name: 'escalateTicket',
                 arguments: { ticketId: '', summary: handoff.summary, reason: handoff.reason, queue: 'Technical Support' },
               }).catch(toolFailure);
               continue;
