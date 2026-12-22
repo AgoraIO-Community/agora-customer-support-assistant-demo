@@ -12,9 +12,9 @@ import { ConvoAITokenBuilder } from 'agora-token';
 import { ClientStartRequest, AgentResponse } from '@/types/conversation';
 import { TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
 import { RUNTIME_PROFILE } from '@/lib/runtime-profile';
-import { getScenarioConfig, getScenarioPrompt, getHostedSupportPrompt } from '@/lib/agent-config';
+import { getScenarioConfig, getScenarioPrompt } from '@/lib/agent-config';
 import { supportResponseFormat } from '@/lib/support-documentation';
-import { supportDefinitions, signSupport } from '@/lib/support-dispatch';
+import { signSupport } from '@/lib/support-dispatch';
 import { getDocumentationFacets } from '@/lib/agent-tools';
 
 function requireEnv(name: string): string {
@@ -46,10 +46,13 @@ export async function POST(request: NextRequest) {
 
     // AgoraClient authenticates API calls to the Agora Conversational AI service.
     // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
-    const callbackOrigin = process.env.SUPPORT_TOOL_ORIGIN || request.nextUrl.origin;
-    const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(callbackOrigin).hostname);
-    const sessionProof = signSupport({ local, uid: requester_id, channel: channel_name, exp: Date.now() + TOKEN_LIFETIME_SECONDS * 1000 });
-    const tools = local ? undefined : supportDefinitions(callbackOrigin, sessionProof);
+    // Documentation and business tools are browser-owned. The browser already
+    // owns the transcript, citation state and demo-ticket storage, so every
+    // environment must use the structured decision path. Keeping production on
+    // native REST tools lets the model speak an uncited answer before the
+    // browser can enforce the search/citation contract.
+    const browserOrchestrated = true;
+    const sessionProof = signSupport({ local: browserOrchestrated, uid: requester_id, channel: channel_name, exp: Date.now() + TOKEN_LIFETIME_SECONDS * 1000 });
     // RTM logins share the app across RTC channels. Keep agents outside the browser UID range.
     let agentUid: string;
     do {
@@ -75,9 +78,7 @@ export async function POST(request: NextRequest) {
     // Omit vendor API keys for supported models — AgentKit infers reseller presets on start (see Agora Console / billing).
     const agent = new Agent({
       client,
-      instructions: local
-        ? getScenarioPrompt(scenario.id) + '\nFor business operations choose the exact function name as action and put inputs in arguments. Set irrelevant arguments to null. For speaking and documentation decisions use arguments null.'
-        : getHostedSupportPrompt(documentationFacets),
+      instructions: getScenarioPrompt(scenario.id) + '\nFor business operations choose the exact function name as action and put inputs in arguments. Set irrelevant arguments to null. For speaking and documentation decisions use arguments null.',
       greeting: scenario.greeting,
       failureMessage: 'Please wait a moment.',
       // VAD controls how the agent detects the start and end of a user's turn.
@@ -100,7 +101,7 @@ export async function POST(request: NextRequest) {
         },
       },
       // RTM is required for transcript events in the browser client.
-      advancedFeatures: { enable_rtm: true, enable_tools: !local },
+      advancedFeatures: { enable_rtm: true, enable_tools: false },
       // Required for browser RTM events:
       // - data_channel: 'rtm' enables RTM delivery path for state/metrics/errors
       // - enable_error_message emits AGENT_ERROR payloads
@@ -131,10 +132,9 @@ export async function POST(request: NextRequest) {
           greetingMessage: scenario.greeting,
           failureMessage: 'Please wait a moment.',
           maxHistory: 50,
-          tools,
           params: {
             max_tokens: 650,
-            ...(local ? { response_format: supportResponseFormat(documentationFacets, true) } : { parallel_tool_calls: false }),
+            response_format: supportResponseFormat(documentationFacets, true),
             temperature: 0.2,
           },
         }),
@@ -182,7 +182,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       agent_id: agentId,
       agent_uid: agentUid,
-      ...(local ? { supportProof: sessionProof } : {}),
+      ...(browserOrchestrated ? { supportProof: sessionProof } : {}),
       create_ts: Math.floor(Date.now() / 1000),
       state: 'RUNNING',
     } satisfies AgentResponse);
