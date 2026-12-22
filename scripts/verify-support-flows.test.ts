@@ -4,11 +4,18 @@ import { POST as execute } from '../app/api/support/execute/route';
 import { createSupportClient, SAMPLE_IDENTITY, type Activity } from '../lib/support-client';
 import { availableWindows, readSupportCases, SUPPORT_STORAGE_KEY } from '../lib/support-cases';
 import { signSupport } from '../lib/support-dispatch';
-import { supportResultForModel } from '../lib/support-model-result';
+import { documentationFallback, supportResultForModel } from '../lib/support-model-result';
 import { waitForReceipt } from '../lib/support-receipt';
 import { executeSupportTool, seedCustomers, seedHistory, type ToolCall, type ToolResult } from '../lib/support-tools';
 
 process.env.NEXT_AGORA_APP_CERTIFICATE = 'a'.repeat(32);
+
+test('documentation misses produce an immediate explicit fallback', () => {
+  assert.match(documentationFallback('no_match'), /could not find.*official documentation/i);
+  assert.match(documentationFallback('unavailable'), /could not reach.*official documentation/i);
+  assert.doesNotMatch(documentationFallback('no_match'), /https?:\/\//);
+  assert.doesNotMatch(documentationFallback('unavailable'), /https?:\/\//);
+});
 
 function hostedSession(initialRecords: string, callerTurn?: () => string, callerText?: () => string,
   acknowledge: (entry: Activity, turn?: string) => Promise<void> = async () => {}) {
@@ -168,7 +175,7 @@ for (const outcome of ['no_match', 'unavailable'] as const) {
   });
 }
 
-test('an empty lookup is reused across turns until the caller supplies changed information', async t => {
+test('a new caller turn refreshes an empty documentation lookup', async t => {
   let turn = 'first';
   let words = 'Find the setup guide';
   const { invoke } = hostedSession('[]', () => turn, () => words);
@@ -182,11 +189,11 @@ test('an empty lookup is reused across turns until the caller supplies changed i
   turn = 'second';
   words = 'Can you check the same thing again?';
   assert.equal((await search('setup again', 'not in caller speech')).status, 'no_match');
-  assert.equal(upstream.mock.callCount(), 1);
+  assert.equal(upstream.mock.callCount(), 2);
   turn = 'third';
   words = 'I actually use another platform';
   await search('other platform setup', 'another platform');
-  assert.equal(upstream.mock.callCount(), 2);
+  assert.equal(upstream.mock.callCount(), 3);
 });
 
 test('both scopes are searched together while only a returned guide can spend the second lookup', async t => {

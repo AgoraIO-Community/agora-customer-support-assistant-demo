@@ -25,6 +25,10 @@ export async function searchSupportDocumentation(body: SearchInput | null) {
   }
   const quickstart = body?.quickstart === true && !code && !operation;
   const task = quickstart ? quickstartQuery(query) : query;
+  const languageName = query.match(/\b(?:spanish|english|french|german|japanese|chinese|arabic)\b/i)?.[0];
+  const languageQuestion = !code && !operation
+    && /\b(?:speech|transcription|translation|stt)\b/i.test(query)
+    && /\b(?:languages?|spanish|english|french|german|japanese|chinese|arabic)\b/i.test(query);
   const operationTerms = operation && !task.toLowerCase().includes(operation.toLowerCase()) ? task + ' ' + operation : task;
   const scopedTerms = productName && !operationTerms.toLowerCase().includes(productName.toLowerCase())
     ? productName + ' ' + operationTerms : operationTerms;
@@ -35,6 +39,14 @@ export async function searchSupportDocumentation(body: SearchInput | null) {
   if (alternate && !operation && !code && alternate.toLowerCase() !== task.toLowerCase()) queries.push({ query: alternate });
   if (productName && !facet && scopedTerms !== task) queries.push({ query: task });
   if (code) queries.push({ query: code.replace(/^-/, '') + ' SDK error codes' });
+  // Language capability questions often rank API operations above the
+  // authoritative language table. Keep the page-title phrase in the same
+  // search so the answer can cite the official supported-languages reference.
+  if (!code && !operation && /\blanguages?\b/i.test(query)
+    && /\b(?:speech|transcription|translation|stt)\b/i.test(query)
+    && !queries.some(item => item.query.toLowerCase() === 'supported languages')) {
+    queries.push({ query: 'supported languages' });
+  }
   if (facet && body?.overview === true) queries.push({ query: '', facet_product: [facet] });
   const signal = AbortSignal.timeout(6500);
   const sessionId = crypto.randomUUID();
@@ -64,13 +76,15 @@ export async function searchSupportDocumentation(body: SearchInput | null) {
     // The natural question is used only to select excerpts from the returned hits.
     return matchDocumentation(await response.text(), code, quickstart,
       isDocumentationFacet(body?.platform) ? body.platform : undefined, productName, {
-        terms: code ? [] : [query, alternate, operation],
+        terms: code ? [] : [query, alternate, operation, ...variations.map(variation => variation.query)],
         question: typeof body?.request === 'string' ? body.request.slice(0, 300) : '',
       });
   }
   let result: DocumentationResult;
   try {
-    result = await searchDocs(queries);
+    result = languageQuestion
+      ? await searchDocs([{ query: languageName ? 'supported languages ' + languageName : 'supported languages' }])
+      : await searchDocs(queries);
   } catch {
     result = { status: 'unavailable' };
   }

@@ -45,7 +45,7 @@ import { createTranscriptCitations } from '@/lib/transcript-citations';
 import { lookupDocumentationIssue } from '@/lib/documentation-issue';
 import type { DocumentState } from '@/lib/support-tools';
 import { createSupportClient, BUSINESS_RESULT } from '@/lib/support-client';
-import { supportResultForModel } from '@/lib/support-model-result';
+import { documentationFallback, supportResultForModel } from '@/lib/support-model-result';
 import { readLocalCall } from '@/lib/support-tools';
 import {
   documentationKey, documentationSourceContext, documentedCallSummary, findDocumentedCall, findProductOverview, DOC_RESULT_PREFIX, readSupportDecision,
@@ -378,6 +378,18 @@ export default function ConversationComponent({
           citations.record(operation, { caller: callerTurn, spoken, snippet, references: sources });
           void speak(spoken).catch(() => { citations.discard(operation); renderTranscript(); });
         };
+        const speakUnverifiedDocumentation = (activeRound: NonNullable<typeof round>, message: string) => {
+          const source = [...activeRound.documents.values()][0];
+          if (!source) {
+            void speak(message).catch(() => {});
+            return;
+          }
+          const spoken = `I found the official ${source.title} guide, but I could not safely verify the exact detail. The link is in the transcript.`;
+          const operation = 'local:fallback:' + ++localCitation;
+          citations.record(operation, { caller: callerTurn, spoken, references: [source] });
+          renderTranscript();
+          void speak(spoken).catch(() => { citations.discard(operation); renderTranscript(); });
+        };
         const think = (message: object) => ai.think(agentUID, {
           text: DOC_RESULT_PREFIX + JSON.stringify(message),
           onListeningAction: ThinkListeningAction.APPEND,
@@ -412,7 +424,7 @@ export default function ConversationComponent({
           }).catch(() => {
             if (round !== activeRound || activeRound.done || cancelled) return;
             finishRound();
-            void speak('I could not verify the answer in the official documentation.').catch(() => {});
+            speakUnverifiedDocumentation(activeRound, 'I could not verify the answer in the official documentation.');
           });
           return true;
         }
@@ -489,10 +501,33 @@ export default function ConversationComponent({
         let callerTurn = '';
         let pendingBusinessReply = false;
         let savedReceipt: string | undefined;
+        let pendingHandoff: { summary: string; reason: string } | undefined;
+        const affirmative = (text: string) => /\b(?:yes|yeah|yep|sure|okay|ok|go ahead|do it|please do)\b/i.test(text);
+        const negative = (text: string) => /\b(?:no|nope|not now|skip|don't|do not)\b/i.test(text);
         const receive = createSupportClient({
           storage: window.localStorage, identity: getIdentity, uid: agoraData.uid, channel: agoraData.channel,
           active: () => !cancelled, callerTurn: () => callerTurn, callerText: () => callerText, display: onToolActivity,
           async acknowledge(entry, requestTurn) {
+            const currentTurn = Boolean(requestTurn && requestTurn === callerTurn);
+            if (entry.call.name === 'search_documentation'
+              && (entry.result.status === 'no_match' || entry.result.status === 'unavailable')) {
+              if (currentTurn) {
+                finishRound();
+                void speak(documentationFallback(entry.result.status)).catch(() => {});
+              }
+              return;
+            }
+            if (entry.call.name === 'cite_documentation' && entry.result.status === 'cited' && entry.result.sources?.length) {
+              if (requestTurn) {
+                citations.record(entry.operation, { caller: requestTurn, spoken: entry.result.message, references: entry.result.sources, snippet: entry.result.snippet });
+                renderTranscript();
+              }
+              if (currentTurn) {
+                finishRound();
+                void speak(entry.result.message).catch(() => {});
+              }
+              return;
+            }
             if (!agoraData.supportProof) {
               if (requestTurn && entry.result.status === 'cited' && entry.result.sources?.length) {
                 citations.record(entry.operation, { caller: requestTurn, spoken: entry.result.message, references: entry.result.sources, snippet: entry.result.snippet });
@@ -555,6 +590,16 @@ export default function ConversationComponent({
             if (completedTurns.has(key)) continue;
             completedTurns.add(key);
             if (user) { callerTurn = key; callerText = item.text; }
+            if (user && pendingHandoff && affirmative(item.text)) {
+              const handoff = pendingHandoff;
+              pendingHandoff = undefined;
+              void receive(agoraData.channel + ':' + key, agoraData.supportProof!, {
+                name: 'escalate_ticket',
+                arguments: { ticketId: '', summary: handoff.summary, reason: handoff.reason, queue: 'Technical Support' },
+              }).catch(toolFailure);
+              continue;
+            }
+            if (user && pendingHandoff && negative(item.text)) pendingHandoff = undefined;
             // Native TTS owns the reply. Parsing or replaying native agent speech here
             // can flush an in-flight function call from the very same completion.
             if (!agoraData.supportProof) continue;
@@ -599,18 +644,22 @@ export default function ConversationComponent({
               if (!round || round.done) continue;
               if (!round.status) {
                 if (round.search) continue;
+                if (decision.action === 'ask' && decision.handoffOffer) {
+                  pendingHandoff = {
+                    summary: round.callerText,
+                    reason: 'The caller accepted a simulated handoff after troubleshooting was exhausted.',
+                  };
+                  finishRound();
+                  void speak(decision.text).catch(() => {});
+                  continue;
+                }
                 if (decision.action === 'search' || decision.action === 'correct') {
                   void lookUpDocumentation({ ...decision, evidence: round.callerText });
                 } else {
                   if (decision.action === 'answer') {
-                    // Reuse the active question’s evidence with fresh turn-local references.
-                    if (lastCitation && resolveGroundedSources(decision, lastCitation.sources, lastCitation.search.overview)) {
-                      void lookUpDocumentation({
-                        ...lastCitation.search, newIssue: false, changedDetail: undefined, action: 'search', evidence: round.callerText,
-                        request: round.callerText,
-                      });
-                      continue;
-                    }
+                    // A new caller turn must derive a fresh query. Reusing the
+                    // previous query can answer a follow-up such as "What about
+                    // Spanish?" from stale or irrelevant evidence.
                     const lookup = readSupportDecision(item.text, round.callerText);
                     if (lookup?.action === 'search') {
                       void lookUpDocumentation(lookup);
@@ -654,9 +703,8 @@ export default function ConversationComponent({
               if (queries.length >= 3) {
                 void speak('I could not verify a solution. Would you like me to hand this to a simulated human support queue?').catch(() => {});
               } else {
-                void speak(decision.action === 'ask'
-                  ? decision.text
-                  : 'I could not verify the answer in the official documentation.').catch(() => {});
+                if (decision.action === 'ask') void speak(decision.text).catch(() => {});
+                else speakUnverifiedDocumentation(round, 'I could not verify the answer in the official documentation.');
               }
             }
           }
