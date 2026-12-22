@@ -1,6 +1,12 @@
 import { describeWindow, hasScheduledFollowUp, type SupportCase } from './support-cases';
 import type { ToolCall, ToolResult } from './support-tools';
 
+export function documentationFallback(status: 'no_match' | 'unavailable') {
+  return status === 'unavailable'
+    ? 'I could not reach the official documentation right now, so I could not verify that answer.'
+    : 'I could not find a matching official documentation page for that question.';
+}
+
 // Only the browser retains the working draft. Both voice transports receive this readback.
 function draftReviewForModel(result: ToolResult, transport: 'hosted' | 'local') {
   const { status, draft } = result;

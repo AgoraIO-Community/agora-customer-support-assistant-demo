@@ -70,6 +70,11 @@ export function selectDocumentationPassages(hits: SupportDocument[], context: Pa
   }
   const primary = words(phrases[0] ?? '');
   for (const term of scopeAndPlatform) primary.delete(term);
+  // A short follow-up can introduce the decisive fact without repeating the
+  // original query, for example "What about Spanish?". Keep those caller
+  // terms in the passage coverage budget so the cited excerpt contains the
+  // specific evidence being answered.
+  for (const term of question) primary.add(term);
   type Passage = { terms: Set<string>; source: SupportDocument; text: string; score: number; scopeScore: number; headingOnly: boolean };
   const pages = new Map<string, Passage[]>();
   for (const source of hits) {
