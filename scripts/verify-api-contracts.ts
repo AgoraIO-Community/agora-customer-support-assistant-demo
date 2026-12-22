@@ -7,6 +7,8 @@ import { createRequire } from 'node:module';
 import { AgoraClient, Agent } from 'agora-agents';
 import { RtcTokenBuilder } from 'agora-token';
 import { NextRequest } from 'next/server';
+import { openAgentAction, signAgentAction, splitSpeech } from '../lib/agent-actions';
+import { createSessionActions } from '../lib/session-actions';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) {
@@ -355,6 +357,10 @@ async function verifyRealTokenLifetimes() {
       method: 'POST', body: JSON.stringify({ requester_id: '4321', channel_name: 'expiry-regression' }),
     }));
     assert(response.status === 200, 'Real SDK start serialization should succeed with an intercepted transport');
+    const started = await getJson(response);
+    const proof = openAgentAction(started.action_proof, 'expiry-regression-agent');
+    assert(proof?.channel === 'expiry-regression' && proof.uid === '4321', 'invite-agent must return an action proof bound to the started session');
+    assert(!openAgentAction(started.action_proof, 'another-session'), 'An action proof must not authorize another session');
     const { POST: stop } = await import('../app/api/stop-conversation/route');
     const stopped = await stop(new Request('http://localhost/api/stop-conversation', {
       method: 'POST', body: JSON.stringify({ agent_id: 'expiry-regression-agent' }),
@@ -367,6 +373,167 @@ async function verifyRealTokenLifetimes() {
   for (const label of ['browser', 'start-rest', 'agent-rtc-rtm', 'stop-rest']) {
     assert(lifetimes[label] === 600, label + ': token lifetime must be ten minutes, got ' + lifetimes[label]);
   }
+}
+
+type CapturedAction = { path: string; body: Record<string, unknown>; authorization: string | null };
+
+async function withAgentTransport<T>(
+  respond: (path: string) => Response,
+  run: (calls: CapturedAction[]) => Promise<T>,
+) {
+  const originalFetch = globalThis.fetch;
+  const calls: CapturedAction[] = [];
+  globalThis.fetch = async (input, init) => {
+    const path = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).pathname;
+    calls.push({ path, body: JSON.parse(String(init?.body ?? '{}')), authorization: new Headers(init?.headers).get('Authorization') });
+    return respond(path);
+  };
+  try {
+    return await run(calls);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+const receipt = () => Response.json({ agent_session_id: 'action-agent', channel: 'action-channel', start_ts: 1 });
+const actionProof = (agentSessionId = 'action-agent', exp = Date.now() + 60_000) =>
+  signAgentAction({ agentSessionId, channel: 'action-channel', uid: '4321', exp });
+const actionRequest = (route: string, body: unknown, headers: Record<string, string> = {}) =>
+  new Request('http://localhost/api/' + route, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+async function verifyAgentActionValidation() {
+  const { POST: speak } = await import('../app/api/agent-speak/route');
+  const { POST: inject } = await import('../app/api/agent-inject/route');
+  const proof = actionProof();
+  await withAgentTransport(() => { throw new Error('Invalid requests must not reach the Agora API'); }, async calls => {
+    const cases: [typeof speak, string, unknown, number, RegExp, Record<string, string>?][] = [
+      [speak, 'agent-speak', 'not json', 400, /JSON object/],
+      [speak, 'agent-speak', { text: 'Hi', proof }, 400, /agent_id is required/],
+      [speak, 'agent-speak', { agent_id: 'bad id!', text: 'Hi', proof }, 400, /agent_id is required/],
+      [speak, 'agent-speak', { agent_id: 'action-agent', text: 'Hi' }, 403, /action proof/],
+      [speak, 'agent-speak', { agent_id: 'other-agent', text: 'Hi', proof }, 403, /action proof/],
+      [speak, 'agent-speak', { agent_id: 'action-agent', text: 'Hi', proof: actionProof('action-agent', Date.now() - 1) }, 403, /action proof/],
+      [speak, 'agent-speak', { agent_id: 'action-agent', text: 'Hi', proof: proof.slice(0, -2) + 'xx' }, 403, /action proof/],
+      [speak, 'agent-speak', { agent_id: 'action-agent', text: '   ', proof }, 400, /non-empty/],
+      [speak, 'agent-speak', { agent_id: 'action-agent', text: 42, proof }, 400, /non-empty/],
+      [speak, 'agent-speak', { agent_id: 'action-agent', text: 'x'.repeat(4097), proof }, 400, /at most 4096/],
+      [speak, 'agent-speak', { agent_id: 'action-agent', text: 'Hi', if_busy: 'later', proof }, 400, /if_busy/],
+      [speak, 'agent-speak', { agent_id: 'action-agent', text: 'Hi', interruptable: 'no', proof }, 400, /interruptable/],
+      [speak, 'agent-speak', { agent_id: 'action-agent', text: 'Hi', proof }, 403, /Cross-site/, { 'sec-fetch-site': 'cross-site' }],
+      [inject, 'agent-inject', { agent_id: 'action-agent', proof }, 400, /non-empty/],
+      [inject, 'agent-inject', { agent_id: 'action-agent', content: '', proof }, 400, /non-empty/],
+      [inject, 'agent-inject', { agent_id: 'action-agent', content: 'x'.repeat(64 * 1024 + 1), proof }, 400, /at most 65536/],
+      [inject, 'agent-inject', { content: 'Result', proof }, 400, /agent_id is required/],
+      [inject, 'agent-inject', { agent_id: 'action-agent', content: 'Result', proof: 'forged.proof' }, 403, /action proof/],
+    ];
+    for (const [route, name, body, status, error, headers] of cases) {
+      const response = await route(actionRequest(name, body, headers));
+      assertStrict.equal(response.status, status, name + ' ' + JSON.stringify(body).slice(0, 80));
+      assertStrict.match(String((await getJson(response)).error), error);
+    }
+    assertStrict.equal(calls.length, 0);
+  });
+}
+
+async function verifyAgentSpeakRoute() {
+  const { POST: speak } = await import('../app/api/agent-speak/route');
+  const proof = actionProof();
+  await withAgentTransport(receipt, async calls => {
+    const response = await speak(actionRequest('agent-speak', { agent_id: 'action-agent', text: 'Open the  captions guide.', proof }));
+    assertStrict.equal(response.status, 200);
+    assertStrict.deepEqual(await getJson(response), { success: true, lines: 1 });
+    assertStrict.equal(calls.length, 1);
+    assertStrict.match(calls[0].path, /\/sessions\/action-agent:speak$/);
+    assertStrict.deepEqual(calls[0].body, { text: 'Open the captions guide.', if_busy: 'interrupt', interruption: 'inherit' });
+    assert(calls[0].authorization?.startsWith('agora token='), 'speak must use server-only Agora token auth');
+
+    calls.length = 0;
+    const confirm = await speak(actionRequest('agent-speak', { agent_id: 'action-agent', text: 'Say confirm to save.', interruptable: false, proof }));
+    assertStrict.equal(confirm.status, 200);
+    assertStrict.equal(calls[0].body.interruption, 'off', 'Confirmation prompts must not be cut off by caller speech');
+
+    calls.length = 0;
+    const sentence = 'Captions use the real-time speech-to-text service in your existing channel. ';
+    const long = sentence.repeat(14);
+    const split = await speak(actionRequest('agent-speak', { agent_id: 'action-agent', text: long, proof }));
+    assertStrict.equal(split.status, 200);
+    assert(calls.length > 1, 'Text over 512 UTF-8 bytes must be split into several :speak lines');
+    for (const [index, call] of calls.entries()) {
+      assert(Buffer.byteLength(String(call.body.text)) <= 512, ':speak lines must fit 512 UTF-8 bytes');
+      assertStrict.equal(call.body.if_busy, index === 0 ? 'interrupt' : 'queue');
+      assert(String(call.body.text).endsWith('.'), 'Lines should split on sentence ends');
+    }
+    assertStrict.equal(calls.map(call => call.body.text).join(' '), long.trim());
+  });
+  const multibyte = splitSpeech('é'.repeat(600));
+  assert(multibyte.every(line => Buffer.byteLength(line) <= 512) && multibyte.join('') === 'é'.repeat(600), 'Splitting must respect UTF-8 byte limits');
+}
+
+async function verifyAgentInjectRoute() {
+  const { POST: inject } = await import('../app/api/agent-inject/route');
+  const proof = actionProof();
+  await withAgentTransport(receipt, async calls => {
+    const content = 'Application documentation result: ' + JSON.stringify({ status: 'matched', sources: [{ reference: 1 }] });
+    const response = await inject(actionRequest('agent-inject', { agent_id: 'action-agent', content, proof }));
+    assertStrict.equal(response.status, 200);
+    assertStrict.deepEqual(await getJson(response), { success: true });
+    assertStrict.equal(calls.length, 1);
+    assertStrict.match(calls[0].path, /\/sessions\/action-agent:inject$/);
+    assertStrict.deepEqual(calls[0].body, {
+      messages: [{ role: 'user', content }],
+      if_busy: { listening: 'merge', thinking: 'interrupt', speaking: 'interrupt' },
+    });
+    assert(calls[0].authorization?.startsWith('agora token='), 'inject must use server-only Agora token auth');
+  });
+}
+
+async function verifyAgentActionFailures() {
+  const { POST: speak } = await import('../app/api/agent-speak/route');
+  const { POST: inject } = await import('../app/api/agent-inject/route');
+  const proof = actionProof();
+  const secret = process.env.NEXT_AGORA_APP_CERTIFICATE!;
+  const originalError = console.error;
+  const logged: unknown[] = [];
+  console.error = (...args: unknown[]) => { logged.push(...args); };
+  try {
+    for (const [upstream, status] of [[409, 409], [404, 409], [429, 429], [500, 500]] as const) {
+      await withAgentTransport(() => Response.json({ reason: upstream === 409 ? 'TaskNotRunning' : 'Failure', detail: 'upstream detail ' + secret }, { status: upstream }), async () => {
+        for (const [route, name, body] of [
+          [speak, 'agent-speak', { agent_id: 'action-agent', text: 'Hello.', proof }],
+          [inject, 'agent-inject', { agent_id: 'action-agent', content: 'Result', proof }],
+        ] as const) {
+          const response = await route(actionRequest(name, body));
+          assertStrict.equal(response.status, status, name + ' upstream ' + upstream);
+          const text = await response.text();
+          assert(!text.includes(secret) && !text.includes('upstream detail') && !text.includes('agora token'), 'Agent action errors must not leak credentials or upstream bodies');
+        }
+      });
+    }
+    assert(!JSON.stringify(logged.map(String)).includes(secret), 'Agent action logs must not include credentials');
+  } finally {
+    console.error = originalError;
+  }
+}
+
+async function verifySessionActionsClient() {
+  const sent: { path: string; body: Record<string, unknown> }[] = [];
+  const send = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    sent.push({ path: String(input), body: JSON.parse(String(init?.body)) });
+    return Response.json({ success: true });
+  }) as typeof fetch;
+  const actions = createSessionActions({ agentId: 'action-agent', actionProof: 'proof' }, send);
+  await actions.speak('Your ticket is saved.');
+  await actions.speak('Say confirm to save.', { interruptable: false });
+  await actions.inject('Application support tool result: {}');
+  assertStrict.deepEqual(sent, [
+    { path: '/api/agent-speak', body: { agent_id: 'action-agent', proof: 'proof', text: 'Your ticket is saved.', if_busy: 'interrupt', interruptable: true } },
+    { path: '/api/agent-speak', body: { agent_id: 'action-agent', proof: 'proof', text: 'Say confirm to save.', if_busy: 'interrupt', interruptable: false } },
+    { path: '/api/agent-inject', body: { agent_id: 'action-agent', proof: 'proof', content: 'Application support tool result: {}' } },
+  ]);
+  await assertStrict.rejects(createSessionActions({ agentId: 'action-agent' }, send).speak('Hi'), /not ready/);
+  const failing = createSessionActions({ agentId: 'action-agent', actionProof: 'proof' },
+    (async () => Response.json({ error: 'The agent session is not running.' }, { status: 409 })) as typeof fetch);
+  await assertStrict.rejects(failing.inject('Result'), /not running/);
 }
 
 async function main() {
@@ -382,6 +549,11 @@ async function main() {
   await verifyInviteAgentSuccess();
   await verifyStopConversationValidation();
   await verifyStopConversationSuccess();
+  await verifyAgentActionValidation();
+  await verifyAgentSpeakRoute();
+  await verifyAgentInjectRoute();
+  await verifyAgentActionFailures();
+  await verifySessionActionsClient();
 
   console.log('API contract checks passed');
 }

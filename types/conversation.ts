@@ -10,6 +10,8 @@ export interface AgoraTokenData {
   agentId?: string;
   agentUid?: string;
   supportProof?: string;
+  /** Authorizes /api/agent-inject and /api/agent-speak for this session only. */
+  actionProof?: string;
   startedAt?: number;
 }
 
@@ -24,6 +26,7 @@ export interface StopConversationRequest {
 
 export interface AgentResponse {
   agent_uid: string;
+  action_proof: string;
   supportProof?: string;
   agent_id: string;
   create_ts: number;

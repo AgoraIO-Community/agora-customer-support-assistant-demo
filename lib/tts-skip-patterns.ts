@@ -1,5 +1,5 @@
 // Every assistant turn is one structured JSON decision that the browser parses
-// and speaks with ai.speak. The Agent's own TTS must stay silent for the JSON
+// and speaks through /api/agent-speak (v3 :speak). The Agent's own TTS must stay silent for the JSON
 // object, so the v3 start request carries tts.skip_patterns: ['curly_braces']
 // (the v3 name of the v2 numeric skip pattern 5).
 //

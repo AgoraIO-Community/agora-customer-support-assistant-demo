@@ -14,6 +14,7 @@ import { RUNTIME_PROFILE } from '@/lib/runtime-profile';
 import { getScenarioConfig, getScenarioPrompt } from '@/lib/agent-config';
 import { supportResponseFormat } from '@/lib/support-documentation';
 import { signSupport } from '@/lib/support-dispatch';
+import { signAgentAction } from '@/lib/agent-actions';
 import { withTtsSkipPatterns } from '@/lib/tts-skip-patterns';
 import { getDocumentationFacets } from '@/lib/agent-tools';
 
@@ -162,9 +163,20 @@ export async function POST(request: NextRequest) {
     // start() returns the v3 session ID, which the stop route needs.
     const agentId = await session.start();
 
+    // The browser hands tool results to the model and speaks verified replies
+    // through /api/agent-inject and /api/agent-speak (v3 session :inject and
+    // :speak). This proof limits those routes to the session started here.
+    const actionProof = signAgentAction({
+      agentSessionId: agentId,
+      channel: channel_name,
+      uid: requester_id,
+      exp: Date.now() + TOKEN_LIFETIME_SECONDS * 1000,
+    });
+
     return NextResponse.json({
       agent_id: agentId,
       agent_uid: agentUid,
+      action_proof: actionProof,
       ...(browserOrchestrated ? { supportProof: sessionProof } : {}),
       create_ts: Math.floor(Date.now() / 1000),
       state: 'RUNNING',
