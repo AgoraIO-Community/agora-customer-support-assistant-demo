@@ -3,9 +3,7 @@ export interface ScenarioPresentation {
   name: string;
   purpose: string;
   summary: string;
-  featuresHeading: string;
-  features: { icon: 'headphones' | 'wrench' | 'clipboardList'; title: string }[];
-  builtWith: string[];
+  examples: { icon: 'audio' | 'code' | 'languages'; title: string; question: string }[];
   startLabel: string;
   boundaryShort: string;
   outcomes: { id: string; label: string }[];

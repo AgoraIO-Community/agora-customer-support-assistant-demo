@@ -8,9 +8,30 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
+const demoUrl = process.env.NEXT_PUBLIC_DEMO_ANALYTICS_ORIGIN;
+const recipeCoverUrl = 'https://raw.githubusercontent.com/AgoraIO-Community/agora-customer-support-assistant-demo/main/docs/recipe-cover.webp';
+const presentation = getScenarioPresentation();
+
 export const metadata: Metadata = {
-  title: getScenarioPresentation().name + ' | Agora',
-  description: getScenarioPresentation().summary,
+  title: presentation.name + ' | Agora',
+  description: presentation.summary,
+  ...(demoUrl ? { alternates: { canonical: demoUrl } } : {}),
+  openGraph: {
+    type: 'website',
+    ...(demoUrl ? { url: demoUrl, siteName: 'Agora' } : {}),
+    title: presentation.name + ' | Agora',
+    description: presentation.summary,
+    images: [{
+      url: recipeCoverUrl,
+      alt: presentation.name,
+    }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: presentation.name + ' | Agora',
+    description: presentation.summary,
+    images: [recipeCoverUrl],
+  },
   icons: {
     icon: [
       { url: '/favicon.ico' },

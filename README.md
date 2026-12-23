@@ -67,6 +67,8 @@ if [ ! -f .env.local ]; then
 fi
 ```
 
+The first local install records its start time in `.agora-demo-install-time`. pnpm writes it before dependency resolution. With `npm install`, the install script reads the npm process start time when available. Reinstalling preserves the original value.
+
 Create or select a project in [Agora Console](https://console.agora.io/). Open **Manage credentials** and copy its **App ID** and **Primary certificate** into `.env.local` ([instructions](https://docs.agora.io/en/introduction/console-setup)):
 
 ```dotenv
@@ -106,9 +108,9 @@ The maintained Community demo uses GitHub Actions for production deployment afte
 1. **Start a conversation:** Choose **Start customer support** and allow microphone access.
 2. **Describe the issue:** Explain the Agora product, integration problem, or SDK and API error, along with what you have already tried.
 3. **Work through it:** Discuss one useful check or next step at a time. The assistant asks a focused question first when a missing detail would change the answer. When the request needs an official source, it searches Agora Docs, verifies supporting excerpts, and links to the sources used in the transcript. If the available sources cannot verify a requested step, it says so.
-4. **Save a demo case:** Say “schedule a follow-up,” then “confirm” after the readback. Open **Customer profile & support activity → Support history** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” The receipt has an **Add to Google Calendar** link.
+4. **Save a demo case:** Ask to open a demo ticket. A follow-up is optional. For a simulated follow-up, ask for the earliest window or a specific time. If it is unavailable, choose one of the offered dates. Confirm the proposal on the next turn to save. Open **My demo tickets** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” Scheduled follow-ups have an **Add to Google Calendar** link.
 
-Open **Customer profile & support activity** to choose fictional details. Ask the agent to look up your history, add a ticket note, change priority or status, or request a person. The simulated handoff records a queue, reason and summary. The outbox shows local confirmations and handoffs. No email or SMS is sent.
+Open **Sample profile** to choose fictional details. Ask the agent to look up your history, add a ticket note, change priority or status, or request a person. The simulated handoff records a queue, reason and summary. The outbox shows local confirmations and handoffs. No email or SMS is sent.
 
 ### Architecture
 

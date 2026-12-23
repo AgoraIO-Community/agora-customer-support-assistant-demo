@@ -1,5 +1,7 @@
 import type { AgentSignalState, MicrophoneState } from './agent-signal';
 
+import type { DocumentReference } from './document-references';
+
 export interface ModuleMetric {
   type: string;
   name: string;
@@ -33,6 +35,7 @@ export interface InspectionMessage {
   text: string;
   createdAt?: number;
   streaming?: boolean;
+  references?: DocumentReference[];
 }
 export interface InspectionSnapshot {
   lifecycle: 'ready' | 'starting' | 'live' | 'ended' | 'error';

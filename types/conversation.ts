@@ -8,6 +8,7 @@ export interface AgoraTokenData {
   uid: string;
   channel: string;
   agentId?: string;
+  agentUid?: string;
   supportProof?: string;
   startedAt?: number;
 }
@@ -22,6 +23,7 @@ export interface StopConversationRequest {
 }
 
 export interface AgentResponse {
+  agent_uid: string;
   supportProof?: string;
   agent_id: string;
   create_ts: number;
@@ -46,6 +48,8 @@ export interface ConversationComponentProps {
   onBuild: import('react').MouseEventHandler<HTMLButtonElement>;
   startupError?: string;
   feedback?: ReactNode;
+  supportPanel?: ReactNode;
+  activity?: ReactNode;
   onActivityChange?: (snapshot: AgentSignalSnapshot) => void;
   onInspectionChange?: (snapshot: InspectionSnapshot) => void;
 }

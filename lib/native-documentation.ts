@@ -1,6 +1,6 @@
 import { lookupDocumentationIssue, type LookupRequest } from './documentation-issue';
 import { searchSupportDocumentation } from './search-support-documentation';
-import { documentationKey, documentationSourceContext, resolveGroundedSources, type DocumentationResult } from './support-documentation';
+import { documentationKey, documentationSourceContext, documentedCallSummary, findDocumentedCall, resolveGroundedSources, type DocumentationResult } from './support-documentation';
 import { toolError, type ToolCall, type DocumentState, type ToolResult } from './support-tools';
 
 export async function runDocumentationTool(call: ToolCall, previous?: DocumentState, callerTurn = '', callerText = ''): Promise<ToolResult> {
@@ -22,20 +22,28 @@ export async function runDocumentationTool(call: ToolCall, previous?: DocumentSt
     }
     return { status: 'cited', message: answer, sources, documentation: { ...previous, cited: sources.map(s => documentationKey(s.href)) } };
   }
-  const mode = args.mode;
-  if (!['new', 'continue', 'refine', 'correct'].includes(String(mode)) || typeof args.query !== 'string') return toolError('Supply public search terms and a search mode.');
+  const mode = args.mode ?? (previous ? 'continue' : 'new');
+  if (!['new', 'continue', 'refine', 'correct'].includes(String(mode)) || typeof args.query !== 'string' || !args.query.trim()) return toolError('Supply public search terms and a search mode.');
+  const method = typeof args.exampleMethod === 'string' && args.exampleMethod.length <= 100
+    && /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(args.exampleMethod) ? args.exampleMethod : undefined;
   const input: LookupRequest = {
-    query: args.query, mode: mode as LookupRequest['mode'],
-    productName: String(args.productName || ''), alternate: String(args.alternate || ''),
+    exampleMethod: method, query: method ?? args.query, mode: mode as LookupRequest['mode'],
+    productName: String(args.productName || ''), alternate: method ? args.query : String(args.alternate || ''),
     product: String(args.product || ''), platform: String(args.platform || ''),
     changedDetail: String(args.changedDetail || ''), lead: String(args.lead || ''),
-    code: String(args.code || ''), overview: args.overview === true, quickstart: args.quickstart === true,
+    code: String(args.code || ''), integration: args.integration === true, overview: args.overview === true, quickstart: args.quickstart === true,
   };
   const documentation = await lookupDocumentationIssue(input, previous, callerTurn, callerText, async search => {
     const response = await searchSupportDocumentation({ ...search, request: callerText, product: search.product || null, platform: search.platform === search.product ? undefined : search.platform });
     return response.ok ? await response.json() as DocumentationResult : { status: 'unavailable' };
   });
   const { documents } = documentation;
+  const sample = method && mode !== 'correct' && findDocumentedCall(input, documents);
+  if (sample && method) {
+    return { status: 'cited', message: documentedCallSummary(sample.source.title, method),
+      sources: [sample.source], snippet: sample.snippet,
+      documentation: { ...documentation, cited: [documentationKey(sample.source.href)] } };
+  }
   const canFollow = documentation.searches === 1 && documents.some(doc => doc.leads?.length);
   return { status: documents.length ? 'evidence' : documentation.outcome === 'unavailable' ? 'unavailable' : 'no_match',
     message: documents.length

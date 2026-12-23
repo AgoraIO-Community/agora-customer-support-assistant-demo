@@ -1,12 +1,13 @@
 {
   "name": "agora-customer-support-assistant-demo",
-  "version": "0.1.13",
+  "version": "0.1.19",
   "description": "Get general customer support for product or service questions, troubleshooting, returns and order concerns.",
   "private": true,
   "engines": {
     "node": "24.x"
   },
   "scripts": {
+    "pnpm:devPreinstall": "node scripts/record-install-time.mjs",
     "preinstall": "node scripts/record-install-time.mjs",
     "doctor": "node scripts/doctor.mjs",
     "dev": "next dev --webpack",
@@ -17,7 +18,7 @@
     "typecheck": "tsc --noEmit",
     "verify": "pnpm run doctor && pnpm run verify:template && pnpm run lint && pnpm run typecheck && pnpm run verify:api && pnpm run verify:conversation && pnpm run verify:feedback && pnpm run verify:signal && pnpm run verify:inspection && pnpm run verify:scenario && pnpm run verify:support && pnpm run build",
     "verify:scenario": "node --import tsx scripts/verify-scenario.ts",
-    "verify:support": "node --import tsx scripts/verify-support-journey.ts && node --import tsx --test scripts/verify-support-cases.ts scripts/verify-support-flows.test.ts",
+    "verify:support": "node --import tsx scripts/verify-support-journey.ts && node --import tsx --test scripts/verify-support-cases.ts scripts/verify-support-flows.test.ts scripts/verify-transcript.test.tsx",
     "verify:template": "node scripts/verify-template.mjs",
     "verify:docker": "node scripts/verify-docker.mjs",
     "verify:feedback": "node --import tsx scripts/verify-feedback.ts",
@@ -31,6 +32,8 @@
     "@radix-ui/react-dropdown-menu": "^2.1.4",
     "@radix-ui/react-slot": "^1.1.1",
     "@shadcn/react": "^0.3.1",
+    "@types/mdast": "^4.0.4",
+    "acorn": "8.19.0",
     "agora-agent-client-toolkit": "2.10.0",
     "agora-agent-uikit": "1.1.0",
     "agora-agents": "^2.9.0",
@@ -41,14 +44,18 @@
     "autoprefixer": "^10.4.20",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "hast-util-to-jsx-runtime": "^2.3.7",
     "lucide-react": "^0.454.0",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-to-hast": "^13.2.2",
     "next": "^16.4.6",
     "radix-ui": "^1.6.7",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwind-merge": "^3.6.0",
     "tailwindcss-animate": "^1.0.7",
-    "tw-animate-css": "^1.4.0"
+    "tw-animate-css": "^1.4.0",
+    "unist-util-visit": "^5.2.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",

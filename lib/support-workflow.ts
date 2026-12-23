@@ -1,5 +1,5 @@
 import {
-  availableWindows, describeWindow, followUpStatus, isSupportCase, readSupportCases,
+  availableWindows, describeWindow, followUpStatus, hasScheduledFollowUp, isSupportCase, readSupportCases,
   SUPPORT_CONFIRMATION_CUE, SUPPORT_STORAGE_KEY, describeCaseContext, getCaseContext, type CaseContext, type CaseDraft, type SupportCase,
 } from './support-cases';
 
@@ -192,6 +192,8 @@ export function createSupportWorkflow(options: {
         const record = draft ?? selected;
         if (!record) {
           await speak('Say check case followed by your six-digit case number first.');
+        } else if (!record.startsAt || ('createdAt' in record && !hasScheduledFollowUp(record))) {
+          await speak(showCalendar.test(command) ? 'No follow-up is scheduled.' : 'Saved ticket: ' + record.issue + '. No follow-up is scheduled.');
         } else if (showCalendar.test(command)) {
           if (!draft && selected) options.saved(selected, messageId);
           await speak((draft ? 'Proposed follow-up: ' : 'Saved follow-up: ') + describeWindow(record.startsAt) + '.'
@@ -220,7 +222,7 @@ export function createSupportWorkflow(options: {
         const offer = !draft && status === 'Follow-up window passed'
           ? ' Say reschedule to pick a new window.' : '';
         await speak('Case ' + sayId(found.id) + '. You reported: ' + (found.context ? describeCaseContext(found.context) : found.issue) + '. '
-          + status + '. The simulated window is ' + describeWindow(found.startsAt) + '.' + offer);
+          + status + '.' + (hasScheduledFollowUp(found) ? ' The simulated window is ' + describeWindow(found.startsAt) + '.' : '') + offer);
         return;
       }
       if (awaitingEditDetail && abandonEdit.test(text)) {
@@ -269,7 +271,7 @@ export function createSupportWorkflow(options: {
         draft = undefined;
         options.saved(selected, messageId);
         await speak('Demo case ' + sayId(selected.id) + ' was saved in this browser. '
-          + 'The simulated follow-up window is ' + describeWindow(selected.startsAt) + '.');
+          + (hasScheduledFollowUp(selected) ? 'The simulated follow-up window is ' + describeWindow(selected.startsAt) + '.' : 'No follow-up is scheduled.'));
         return;
       }
       if (reschedule.test(text)) {

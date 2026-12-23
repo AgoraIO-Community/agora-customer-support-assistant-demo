@@ -119,9 +119,9 @@ Community 官方演示站通过 GitHub Actions 在验证通过后部署生产环
 1. **开始对话：** 选择 **Start customer support** 并允许使用麦克风。
 2. **描述问题：** 说明 Agora 产品、集成问题或 SDK 和 API 错误，以及已经尝试的方法。
 3. **逐项排查：** 每次讨论一个有效的检查或后续步骤。如果缺少会改变答案的信息，助手会先问一个具体问题。请求需要官方来源时，助手会检索 Agora Docs、核对支持摘录，并在转写中提供来源链接。如果现有文档无法核实某个步骤，助手会明确说明。
-4. **保存模拟工单：** 说 “schedule a follow-up”，听完复述后说 “confirm”。对话中点击 **Customer profile & support activity → Support history**，可以查看本浏览器保存的工单。要改约，先说 “check case” 加六位编号查询，再说 “reschedule”。回执提供 **Add to Google Calendar** 按钮。
+4. **保存模拟工单：** 开单时可以不约回访。需要回访时，可以要求最早时段或指定时间。如果该时段不可用，从备选时间中选择。听完复述后再说 “confirm” 保存。对话中点击 **My demo tickets**，可以查看本浏览器保存的工单。要改约，先说 “check case” 加六位编号查询，再说 “reschedule”。预约回访后，回执提供 **Add to Google Calendar** 按钮。
 
-打开 **Customer profile & support activity** 选择虚构的姓名和邮箱（模拟识别，不用于身份认证）。可以让 Agent 查询历史、追加工单备注、修改优先级或状态，或直接要求转人工。模拟交接记录队列、原因和摘要。发件箱展示模拟通知，不发送邮件或短信。
+打开 **Sample profile** 选择虚构的姓名和邮箱（模拟识别，不用于身份认证）。可以让 Agent 查询历史、追加工单备注、修改优先级或状态，或直接要求转人工。模拟交接记录队列、原因和摘要。发件箱展示模拟通知，不发送邮件或短信。
 
 ### 架构
 
