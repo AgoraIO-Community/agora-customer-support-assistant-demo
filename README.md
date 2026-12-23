@@ -170,3 +170,17 @@ Licensed under the [MIT License](LICENSE). Retain the [third-party notices](THIR
 - **[Popular Use Cases on Recipes](https://recipes.agora.io/topics/popular-use-cases#recipes):** Explore more voice AI demos.
 - **[Docs](https://docs.agora.io/en/ai):** Learn how to build and extend voice agents.
 - **[Console](https://console.agora.io/):** Create projects and manage credentials and usage.
+
+## Start with Agora CLI
+
+With Node.js 24, pnpm 9.15.9 and the authenticated Agora CLI, choose an existing project with RTC, Signaling and Conversational AI enabled. Replace `PROJECT_NAME` with its name.
+
+```sh
+agora init my-app --recipe agora-customer-support-assistant-demo --project "PROJECT_NAME"
+cd my-app
+pnpm install --frozen-lockfile
+```
+
+Keep the CLI-generated `.env.local`. For local voice tools set `SUPPORT_TOOL_ORIGIN` to a public HTTPS origin forwarding to this app, then restart. The hosted agent cannot reach localhost. When the callback resolves to localhost the invite omits the support tools. Public deployments default to the incoming origin. Run `pnpm run dev` and open http://localhost:3000.
+
+For an embedded preview, append `?embed=true` and delegate microphone access with `allow="microphone"` on an HTTPS iframe. Start voice explicitly. End the session before leaving. If microphone permissions or storage are blocked, open the demo in a new tab.
