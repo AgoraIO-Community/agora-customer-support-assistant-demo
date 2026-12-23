@@ -4,11 +4,11 @@
 
 本文仅翻译文档；应用界面和语音对话仍使用英语。请使用下方英文示例试说，中文仅供理解。
 
-基于 Agora 和 Next.js 的语音 AI 客户支持演示。咨询产品或服务问题、逐步排查常见故障，并在联系商家或服务提供方前整理问题摘要。
+基于 Agora 和 Next.js 的语音 AI 开发者支持演示。可询问 Agora 产品能力、集成步骤以及 SDK 或 API 排障。需要文档依据时，助手会检索官方 Agora Docs，并在转写中展示经过核对的来源链接。
 
 **[在线体验 →](https://agora-customer-support-assistant-de.vercel.app/?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_live_demo_v1)**
 
-**[在 Agora Recipes 探索更多语音 AI 演示 →](https://recipes.agora.io/topics/popular-use-cases?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_topics_v1#recipes)**
+**[在 Agora Recipes 查看此演示 →](https://recipes.agora.io/recipes/agora-customer-support-assistant-demo?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_recipe_v1)**
 
 [![Agora](https://img.shields.io/badge/Voice_AI-Agora-099DFD)](https://www.agora.io/en/products/conversational-ai-engine/)
 [![Next.js](https://img.shields.io/badge/Next.js-black?logo=nextdotjs&logoColor=white)](https://nextjs.org/docs)
@@ -22,12 +22,14 @@
 
 ## 功能
 
-- **常见咨询：** 讨论产品使用、缺件、退货、配送、账单和账户问题。
-- **逐步排查：** 描述故障及已完成的检查，再讨论安全的下一步。
-- **追问与澄清：** 在对话中补充问题并修正细节。
-- **问题摘要：** 总结问题、已尝试的检查及需要向商家确认的事项。
-- **语音与转写：** 自然交谈并查看文字记录。
-- **意见反馈：** 通话结束后告诉我们体验如何、你想做什么。如果这不是你的场景，点击开始按钮下方的 **Don't see your use case?**。自托管时，在 `lib/submit-feedback.ts` 中配置提交方式即可收集反馈。
+- **Agora 开发者支持** 询问产品能力、集成步骤以及 SDK 或 API 错误。
+- **基于文档的回答** 检索官方 Agora Docs，核对支持摘录，并在转写中展示来源链接。
+- **逐步排查** 描述故障及已完成的检查，每次讨论一个安全的下一步。
+- **模拟支持工单** 在当前浏览器保存演示工单、追加备注、修改状态或优先级、安排模拟跟进，或记录模拟转人工。
+- **语音与转写** 自然交谈并查看文字记录。
+- **意见反馈与会话证据** 通话后提交反馈，也可以在 Inspector 中将当前或最近一次会话导出为 JSON。
+
+此演示不会连接真实客服系统、客户记录、订单、支付或通知服务。支持工单保存在当前浏览器中，跟进时间为模拟数据，也不会联系真人客服。
 
 <a id="tech-stack"></a>
 
@@ -115,11 +117,11 @@ Community 官方演示站通过 GitHub Actions 在验证通过后部署生产环
 ## 使用流程
 
 1. **开始对话：** 选择 **Start customer support** 并允许使用麦克风。
-2. **描述问题：** 说明产品或服务的问题及已尝试的方法。
-3. **逐项排查：** 每次讨论一个有效的检查或后续步骤。如果缺少会改变答案的信息，助手会先问一个具体问题。请求明确且需要官方来源时，助手会检索 Agora 文档并提供相关链接。对于接入问题，助手会按你的平台核对要添加的功能，并说明哪些步骤缺少文档依据。
+2. **描述问题：** 说明 Agora 产品、集成问题或 SDK 和 API 错误，以及已经尝试的方法。
+3. **逐项排查：** 每次讨论一个有效的检查或后续步骤。如果缺少会改变答案的信息，助手会先问一个具体问题。请求需要官方来源时，助手会检索 Agora Docs、核对支持摘录，并在转写中提供来源链接。如果现有文档无法核实某个步骤，助手会明确说明。
 4. **保存模拟工单：** 开单时可以不约回访。需要回访时，可以要求最早时段或指定时间。如果该时段不可用，从备选时间中选择。听完复述后再说 “confirm” 保存。对话中点击 **My demo tickets**，可以查看本浏览器保存的工单。要改约，先说 “check case” 加六位编号查询，再说 “reschedule”。预约回访后，回执提供 **Add to Google Calendar** 按钮。
 
-打开 **Sample profile** 选择虚构的姓名和邮箱（模拟识别，不用于身份认证）。可以让 Agent 查询历史、追加工单备注、修改优先级或状态，或直接要求转人工。模拟交接记录队列、原因和摘要。发件箱展示模拟通知，不发送邮件或短信。普通咨询可以直接查文档。
+打开 **Sample profile** 选择虚构的姓名和邮箱（模拟识别，不用于身份认证）。可以让 Agent 查询历史、追加工单备注、修改优先级或状态，或直接要求转人工。模拟交接记录队列、原因和摘要。发件箱展示模拟通知，不发送邮件或短信。
 
 ### 架构
 
@@ -143,15 +145,15 @@ Next.js 签发浏览器 token，并在启动 Agora Agent 时提供场景指令�
 
 ### 需要接入客服系统才能体验吗？
 
-不需要。使用 Agora 项目和仓库自带的支持指引即可体验。
+不需要。使用 Agora 项目和仓库自带的支持指引即可体验。演示没有接入真实客服系统，工单和确认信息仅保存在当前浏览器中。
 
 ### 应该向助手说明什么？
 
-说明产品或服务、问题及已尝试的方法。退货或配送问题可提供相关消息或政策，无需账户标识。可以尝试说：“My headphones will not connect. I already tried restarting them.”（意为“我的耳机连接不上，已经重启过了。”）
+说明 Agora 产品或平台、问题及已尝试的方法。集成问题可以提供相关 SDK、平台、错误消息或现象，但不要分享凭据。可以尝试说：“I already use Agora RTC in a web app. How do I add real-time captions?”（意为“我已经在 Web 应用中使用 Agora RTC，如何添加实时字幕？”）
 
-### 为什么仍然需要向商家确认？
+### 它能回答所有集成问题吗？
 
-助手无法访问你的订单或商家的手册与政策。它能解释你提供的信息并整理问题，但不能核实资格或办理退款。
+需要产品依据时，助手会使用官方 Agora Docs。如果现有文档无法核实某个细节，或答案取决于你的项目状态，助手会说明边界并指出仍需检查的内容。
 
 ### 为什么无法启动语音会话？
 
@@ -179,6 +181,7 @@ Next.js 签发浏览器 token，并在启动 Agora Agent 时提供场景指令�
 
 ## 更多
 
-- **[Recipes](https://recipes.agora.io/)：** 探索更多 Agora 演示与集成。
+- **[Recipes 上的 Customer Support](https://recipes.agora.io/recipes/agora-customer-support-assistant-demo)：** 查看实现指南并打开演示。
+- **[Recipes 上的 Popular Use Cases](https://recipes.agora.io/topics/popular-use-cases#recipes)：** 探索更多语音 AI 演示。
 - **[Docs](https://docs.agora.io/en/ai)：** 学习构建和扩展语音 Agent。
 - **[Console](https://console.agora.io/)：** 创建项目，管理凭据和用量。
