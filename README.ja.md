@@ -4,11 +4,11 @@
 
 この文書のみを日本語に翻訳しています。アプリの画面と音声会話は英語です。以下の発話例は英語で話してください。日本語訳は意味を確認するためのものです。
 
-Agora と Next.js で構築した音声 AI カスタマーサポートのデモです。製品やサービスについて相談し、基本的な問題を切り分け、販売店やサービス提供元への問い合わせ内容を整理できます。
+Agora と Next.js で構築した音声 AI 開発者サポートのデモです。Agora の製品、連携手順、SDK や API のトラブルシューティングについて質問できます。資料が必要な質問では、公式 Agora Docs を検索し、確認済みの出典リンクを文字起こしに表示します。
 
 **[デモを試す →](https://agora-customer-support-assistant-de.vercel.app/?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_live_demo_v1)**
 
-**[Agora Recipes で音声 AI デモをもっと探す →](https://recipes.agora.io/topics/popular-use-cases?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_topics_v1#recipes)**
+**[Agora Recipes でこのデモを見る →](https://recipes.agora.io/recipes/agora-customer-support-assistant-demo?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_recipe_v1)**
 
 [![Agora](https://img.shields.io/badge/Voice_AI-Agora-099DFD)](https://www.agora.io/en/products/conversational-ai-engine/)
 [![Next.js](https://img.shields.io/badge/Next.js-black?logo=nextdotjs&logoColor=white)](https://nextjs.org/docs)
@@ -22,12 +22,14 @@ Agora と Next.js で構築した音声 AI カスタマーサポートのデモ�
 
 ## 機能
 
-- **一般的な相談：** 製品の使い方、欠品、返品、配送、請求、アカウントの問題を相談できます。
-- **段階的な切り分け：** 症状と実施済みの確認を伝え、安全な次の手順を相談できます。
-- **追加質問と確認：** 会話中に問題を詳しく説明し、情報を訂正できます。
-- **問い合わせの要約：** 問題、実施済みの確認、販売店への質問をまとめます。
-- **音声と文字起こし：** 自然に話しながら会話をテキストでも確認できます。
-- **フィードバック：** 通話後に使い心地と作りたいものを伝えられます。用途が合わない場合は、開始ボタンの下の **Don't see your use case?** を選びます。セルフホストの場合は、`lib/submit-feedback.ts` で送信先を設定すると回答を収集できます。
+- **Agora 開発者サポート** 製品の機能、連携手順、SDK や API のエラーについて質問できます。
+- **資料に基づく回答** 公式 Agora Docs を検索し、根拠となる抜粋を確認して出典リンクを文字起こしに表示します。
+- **段階的な切り分け** 症状と実施済みの確認を伝え、安全な次の手順を一つずつ相談できます。
+- **模擬サポートケース** このブラウザーにケースを保存し、メモ、ステータス、優先度、模擬フォローアップ、模擬引き継ぎを試せます。
+- **音声と文字起こし** 自然に話しながら会話をテキストでも確認できます。
+- **フィードバックとセッション証拠** 通話後にフィードバックを送り、Inspector から現在または直前のセッションを JSON でエクスポートできます。
+
+このデモは実際のヘルプデスク、顧客情報、注文、支払い、通知サービスには接続していません。サポートケースはこのブラウザーに保存され、フォローアップの時間は模擬値です。担当者に連絡することもありません。
 
 <a id="tech-stack"></a>
 
@@ -115,11 +117,11 @@ Community の公式デモは、GitHub Actions で検証に成功した後に本�
 ## 使い方
 
 1. **会話を開始：**  **Start customer support** を選び、マイクの使用を許可します。
-2. **問題を説明：** 製品やサービスの問題と、試した対処を伝えます。
-3. **順番に確認：** 有用な確認事項や次の手順を一つずつ相談します。回答が変わるほど重要な情報が不足している場合、アシスタントは先に一つ質問します。依頼内容が明確で公式の情報が必要な場合は、Agora のドキュメントを検索し、関連するリンクを提示します。機能の追加については、利用中のプラットフォームに合わせて調べ、資料で確認できなかった手順を明示します。
+2. **問題を説明：** Agora の製品、連携の問題、SDK や API のエラーと、試した対処を伝えます。
+3. **順番に確認：** 有用な確認事項や次の手順を一つずつ相談します。回答が変わるほど重要な情報が不足している場合、アシスタントは先に一つ質問します。公式の情報が必要な場合は Agora Docs を検索し、根拠となる抜粋を確認して文字起こしに出典リンクを提示します。資料で確認できない手順は、そのことを明示します。
 4. **デモケースを保存：** “schedule a follow-up” と話し、読み上げを確認してから “confirm” と話します。会話中に **Customer profile & support activity → Support history** を開くと、このブラウザーに保存されたケースを確認できます。時間帯を変更するには、“check case” に続けて6桁の番号を伝え、検索後に “reschedule” と話します。控えには **Add to Google Calendar** が表示されます。
 
-**Customer profile & support activity** で架空の氏名とメールを選べます。これは模擬的な識別で、本人認証ではありません。履歴の照会、メモの追加、優先度とステータスの更新、担当者への引き継ぎを依頼できます。引き継ぎ先、理由、要約を記録し、送信トレイに模擬通知を表示します。実際のメールや SMS は送信しません。一般的な質問はそのままドキュメントで確認できます。
+**Customer profile & support activity** で架空の氏名とメールを選べます。これは模擬的な識別で、本人認証ではありません。履歴の照会、メモの追加、優先度とステータスの更新、担当者への引き継ぎを依頼できます。引き継ぎ先、理由、要約を記録し、送信トレイに模擬通知を表示します。実際のメールや SMS は送信しません。
 
 ### アーキテクチャ
 
@@ -143,15 +145,15 @@ Next.js がブラウザー用トークンを発行し、Agora Agent の起動時
 
 ### 試すにはヘルプデスクとの接続が必要ですか？
 
-いいえ。Agora プロジェクトと同梱のサポートガイドで試せます。
+いいえ。Agora プロジェクトと同梱のサポートガイドで試せます。実際のヘルプデスクには接続せず、ケースと確認結果はこのブラウザーに保存します。
 
 ### アシスタントには何を伝えればよいですか？
 
-製品やサービス、問題、試した対処を伝えてください。返品や配送については、アカウント識別子ではなく関連する案内や規約を共有します。例：「My headphones will not connect. I already tried restarting them.」（訳：「ヘッドホンが接続できません。再起動は試しました。」）
+Agora の製品やプラットフォーム、問題、試した対処を伝えてください。連携については SDK、プラットフォーム、エラーメッセージ、現象を共有できますが、認証情報は入力しないでください。例：「I already use Agora RTC in a web app. How do I add real-time captions?」（訳：「Web アプリで Agora RTC を使っています。リアルタイム字幕を追加するにはどうすればよいですか？」）
 
-### なぜ販売店への確認が必要なのですか？
+### すべての連携に答えられますか？
 
-アシスタントは注文情報や販売店のマニュアル、規約にアクセスできません。提供された情報の説明と質問の整理はできますが、条件の確認や返金処理はできません。
+製品固有の根拠が必要な場合は公式 Agora Docs を使います。資料で確認できない内容や、プロジェクトの状態に依存する内容については、限界を説明し、追加で確認すべき点を示します。
 
 ### 音声セッションを開始できないのはなぜですか？
 
@@ -179,6 +181,7 @@ Next.js がブラウザー用トークンを発行し、Agora Agent の起動時
 
 ## 関連リンク
 
-- **[Recipes](https://recipes.agora.io/)：** Agora のデモや連携例を探せます。
+- **[Recipes の Customer Support](https://recipes.agora.io/recipes/agora-customer-support-assistant-demo)：** 実装ガイドを読み、デモを開けます。
+- **[Recipes の Popular Use Cases](https://recipes.agora.io/topics/popular-use-cases#recipes)：** 音声 AI のデモを探せます。
 - **[Docs](https://docs.agora.io/en/ai)：** 音声 Agent の構築と拡張を学べます。
 - **[Console](https://console.agora.io/)：** プロジェクト、認証情報、使用量を管理します。
