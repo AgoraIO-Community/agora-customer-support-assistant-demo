@@ -160,7 +160,7 @@ export function searchUsesClarification(text: string, query: string): boolean {
 
 export type SupportDecision =
   | DocumentationSearch
-  | { action: 'ask' | 'redirect' | 'follow_up'; text: string; caseDetails?: string }
+  | { action: 'ask' | 'redirect' | 'follow_up'; text: string; caseDetails?: string; handoffOffer?: boolean }
   | { action: 'reply'; text: string }
   | { action: 'answer'; text: string; references: number[]; quotes: string[]; snippet?: string };
 
@@ -182,7 +182,7 @@ export function readSupportDecision(text: string, lookupForCaller?: string): Sup
       value.request = lookupForCaller.slice(0, 300);
       value.evidence = lookupForCaller;
     }
-    if (value?.action === 'offer_handoff') return { action: 'ask', text: 'Would you like me to hand this issue to a simulated human support queue?' };
+    if (value?.action === 'offer_handoff') return { action: 'ask', text: 'Would you like me to hand this issue to a simulated human support queue?', handoffOffer: true };
     const product = isDocumentationFacet(value?.product) ? value.product : undefined;
     const query = typeof value?.query === 'string' ? value.query.trim() : '';
     const search = query || (value?.overview === true && product ? productOverviewQuery(product) : '');
@@ -347,9 +347,9 @@ export function documentedCallSummary(title: string, method: string) {
 }
 
 export function findProductOverview(search: DocumentationSearch, candidates: SupportDocument[]): SupportDocument | undefined {
-  if (!search.overview || !search.product) return;
+  if (!search.overview) return;
   const matching = candidates.filter(source =>
     /\boverview\b/i.test(source.title)
-    && new URL(source.href).pathname.split('/').filter(Boolean).at(-1) === search.product);
-  return matching.length === 1 ? matching[0] : undefined;
+    && (!search.product || new URL(source.href).pathname.split('/').filter(Boolean).at(-1) === search.product));
+  return matching[0];
 }

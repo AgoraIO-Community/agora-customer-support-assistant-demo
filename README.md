@@ -2,11 +2,11 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-Troubleshoot Agora SDKs with links to official documentation. Use a sample profile to save and update demo tickets, schedule simulated follow-ups or request a simulated handoff.
+A voice AI customer support demo built with Agora and Next.js. Ask about Agora products, integration steps, or SDK and API troubleshooting. When a question needs documentation, the assistant searches official Agora Docs and shows the verified source links in the transcript.
 
 **[Try the live demo →](https://agora-customer-support-assistant-de.vercel.app/?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_live_demo_v1)**
 
-**[Explore more voice AI demos on Agora Recipes →](https://recipes.agora.io/topics/popular-use-cases?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_topics_v1#recipes)**
+**[View this demo on Agora Recipes →](https://recipes.agora.io/recipes/agora-customer-support-assistant-demo?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_recipe_v1)**
 
 [![Agora](https://img.shields.io/badge/Voice_AI-Agora-099DFD)](https://www.agora.io/en/products/conversational-ai-engine/)
 [![Next.js](https://img.shields.io/badge/Next.js-black?logo=nextdotjs&logoColor=white)](https://nextjs.org/docs)
@@ -14,19 +14,18 @@ Troubleshoot Agora SDKs with links to official documentation. Use a sample profi
 
 [Features](#features) · [Tech stack](#tech-stack) · [Run locally](#run-locally) · [Deploy to Vercel](#deploy-to-vercel) · [How it works](#how-it-works) · [Customize](#customize) · [FAQ](#faq) · [More](#more)
 
-<!-- Recipes URL: add the published Agora Recipes page URL here. -->
-<!-- Video placement: add a linked cover image here once the actual demo video is ready. Show a caller reporting a fault, describing a completed check, trying one safe next step, and requesting a support recap. Use a descriptive alt and public video URL. Verify playback or fallback links on GitHub and Recipes. -->
-
 <a id="what-you-can-do"></a>
 
 ## Features
 
-- **Developer support** — Discuss SDK errors, integration options and official sources.
-- **Demo tickets** — Review browser history, add notes, adjust priority and status, or schedule a follow-up.
-- **Escalation** — See a simulated queue assignment and notification in the outbox.
+- **Agora developer support** Ask about product capabilities, integration steps, or SDK and API errors.
+- **Documentation-grounded answers** Search official Agora Docs, verify supporting excerpts, and show source links in the transcript.
+- **Step-by-step troubleshooting** Describe the symptom and completed checks, then work through one safe next step at a time.
+- **Simulated support cases** Save a demo case in this browser, add notes, change its status or priority, schedule a simulated follow-up, or record a simulated handoff.
+- **Voice and transcript** Speak naturally and follow the conversation in text.
+- **Feedback and session evidence** Share feedback after a call and export the current or latest session as JSON from Inspector.
 
-- **Voice and transcript:** speak naturally and follow the conversation in text.
-- **Feedback:** after a call, tell us how it went and what you want to build. If the demo is not your use case, choose **Don't see your use case?** under the start button. For a self-hosted demo, configure delivery in `lib/submit-feedback.ts` to collect responses.
+This demo does not connect to a live help desk, customer records, orders, payments, or notification services. Support cases stay in this browser, follow-up times are simulated, and no person is contacted.
 
 ## Tech Stack
 
@@ -107,11 +106,11 @@ The maintained Community demo uses GitHub Actions for production deployment afte
 ## How It Works
 
 1. **Start a conversation:** Choose **Start customer support** and allow microphone access.
-2. **Describe the issue:** Explain the product or service problem and what you have already tried.
-3. **Work through it:** Discuss one useful check or next step at a time. The assistant asks a focused question first when a missing detail would change the answer. When the request is clear and needs an official source, it searches Agora Docs and links to relevant results. For integrations it checks the requested capability on your platform and identifies steps the available sources cannot verify.
-4. **Save a demo case:** Ask to open a ticket with or without a follow-up. For a follow-up, ask for the earliest window or a specific time. Choose an alternative if needed. Confirm after the readback to save. Open **My demo tickets** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” Scheduled follow-ups have an **Add to Google Calendar** link.
+2. **Describe the issue:** Explain the Agora product, integration problem, or SDK and API error, along with what you have already tried.
+3. **Work through it:** Discuss one useful check or next step at a time. The assistant asks a focused question first when a missing detail would change the answer. When the request needs an official source, it searches Agora Docs, verifies supporting excerpts, and links to the sources used in the transcript. If the available sources cannot verify a requested step, it says so.
+4. **Save a demo case:** Ask to open a demo ticket. A follow-up is optional. For a simulated follow-up, ask for the earliest window or a specific time. If it is unavailable, choose one of the offered dates. Confirm the proposal on the next turn to save. Open **My demo tickets** during a conversation to review cases saved in this browser. To change a follow-up window, say “check case” followed by all six digits, then say “reschedule.” Scheduled follow-ups have an **Add to Google Calendar** link.
 
-Open **Sample profile** to choose fictional details. Ask the agent to look up your history, add a ticket note, change priority or status, or request a person. The simulated handoff records a queue, reason and summary. The outbox shows local confirmations and handoffs. No email or SMS is sent. Ordinary questions can go directly to documentation.
+Open **Sample profile** to choose fictional details. Ask the agent to look up your history, add a ticket note, change priority or status, or request a person. The simulated handoff records a queue, reason and summary. The outbox shows local confirmations and handoffs. No email or SMS is sent.
 
 ### Architecture
 
@@ -122,11 +121,10 @@ flowchart TB
   Browser -->|Start and stop requests| Server[Next.js server]
   Server -->|RTC and RTM tokens| Browser
   Server -->|Start and stop| Agent
-  Agent -->|Support tools| Server
-  Server -->|Verified results| Agent
+  Reference[Bundled scenario reference] -->|Prompt context| Server
 ```
 
-Next.js issues browser tokens and supplies the scenario instructions when starting the Agora Agent. Server tools validate requests and the browser stores simulated records. No live CRM is connected. See [ARCHITECTURE.md](ARCHITECTURE.md) for details.
+Next.js issues browser tokens and supplies the scenario instructions when starting the Agora Agent. Conversation behavior is prompt-driven; no live business system is connected. See [ARCHITECTURE.md](ARCHITECTURE.md) for details.
 
 <a id="faq-and-limitations"></a>
 
@@ -134,11 +132,15 @@ Next.js issues browser tokens and supplies the scenario instructions when starti
 
 ### Do I need to connect a help desk to try this demo?
 
-No. You can try the demo with your Agora project and the bundled support guidance.
+No. You can try the demo with your Agora project and the bundled support guidance. The demo has no live help desk connection. Cases and confirmations are stored in this browser for the demonstration.
 
 ### What should I tell the assistant?
 
-Try “I joined a web call but can’t hear anyone. What should I check?” Select a sample customer, request a ticket and confirm its details. No real help desk receives the ticket.
+Name the Agora product or platform, describe the problem, and mention what you have already tried. For an integration question, include the relevant SDK, platform, error message, or code behavior without sharing credentials. Try “I already use Agora RTC in a web app. How do I add real-time captions?”
+
+### Can it answer every integration question?
+
+The assistant uses official Agora Docs when the request needs product-specific evidence. If the available documentation does not verify a detail or the answer depends on your project state, it explains the boundary and identifies what still needs checking.
 
 ### Why can’t I start a voice session?
 
@@ -164,7 +166,8 @@ Licensed under the [MIT License](LICENSE). Retain the [third-party notices](THIR
 
 ## More
 
-- **[Recipes](https://recipes.agora.io/):** Explore more Agora demos and integrations.
+- **[Customer Support on Recipes](https://recipes.agora.io/recipes/agora-customer-support-assistant-demo):** Read the implementation guide and open the demo.
+- **[Popular Use Cases on Recipes](https://recipes.agora.io/topics/popular-use-cases#recipes):** Explore more voice AI demos.
 - **[Docs](https://docs.agora.io/en/ai):** Learn how to build and extend voice agents.
 - **[Console](https://console.agora.io/):** Create projects and manage credentials and usage.
 

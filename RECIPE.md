@@ -2,9 +2,9 @@
 
 ## 1. Overview
 
-Ask what Agora products support, get integration guidance, or troubleshoot an SDK or API error in a live voice conversation. The assistant asks for details such as the platform or error message when they affect the answer, searches official Agora documentation, and shows relevant references in the transcript.
+Use a voice AI customer support assistant to ask what Agora products support, get integration guidance, or troubleshoot an SDK or API error. The assistant asks for details such as the platform or error message when they affect the answer, searches official Agora Docs, verifies supporting excerpts, and shows the source links in the transcript.
 
-If an issue needs follow-up, you can save a simulated support case in the same browser. Use sample details and leave out credentials and private project data.
+If an issue needs follow-up, you can save a simulated support case in the same browser. Use sample details and leave out credentials and private project data. The demo has no live help desk, customer record, order, payment, email, or SMS connection.
 
 ## 2. Try the Demo
 
@@ -18,7 +18,7 @@ Select a sample profile, then ask to open a demo ticket. You can add a note, upd
 
 ## 3. Architecture & Tech Stack
 
-The model invokes named support tools. The server validates them, and the browser saves confirmed changes and displays receipts and simulated notifications.
+The model invokes named support tools. The server validates them, and the browser saves confirmed changes and displays receipts and simulated notifications. Documentation answers follow a search, citation, and source-link flow so unsupported details are called out instead of presented as verified facts.
 
 Next.js 16, React 19, TypeScript, agora-agents, Agora RTC/RTM and the adopted agent-ui components provide the existing voice lifecycle.
 

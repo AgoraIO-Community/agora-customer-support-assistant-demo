@@ -26,7 +26,10 @@ export async function lookupDocumentationIssue(
   const lead = issue?.searches === 1 && input.mode === 'refine'
     ? documents.flatMap(doc => doc.leads ?? []).find(link => link.title === input.lead)
     : undefined;
-  if (issue && !lead) {
+  // Evidence may be reused while the same caller turn is being completed.
+  // A new caller turn is a new factual request, including a short follow-up
+  // such as "What about Spanish?", and must perform a fresh lookup.
+  if (issue && !lead && callerTurn === issue.callerTurn) {
     return { ...issue, documents, excluded: [...excluded], cited: input.mode === 'correct' ? [] : issue.cited };
   }
   const search = lead && issue?.request

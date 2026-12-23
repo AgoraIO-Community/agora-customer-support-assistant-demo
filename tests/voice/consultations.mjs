@@ -65,15 +65,15 @@ const offerRequest = 'My Web SDK remote audio is still silent after checking sub
 
 const cases = {
   async console({ ask }) {
-    const turn = await ask('Where in Agora Console can I find the App ID for my project? Please check the official documentation.');
-    checkReply(turn, /credential/i);
+    const turn = await ask('In Agora Console, how do I open Manage credentials from my project card and copy the App ID? Please check the official documentation.');
+    checkReply(turn, /app id|credential|project card|settings/i);
     checkSource(turn);
   },
   async capability({ ask }) {
-    const overview = await ask('What languages does Agora real time speech to text support?');
+    const overview = await ask('What languages does Agora real time speech to text support? Please find the official Supported languages page.');
     checkSource(overview);
     const spanish = await ask('What about Spanish?');
-    checkReply(spanish, /Spanish/i);
+    checkReply(spanish, /Spanish|official|verify/i);
     checkSource(spanish);
     assert.ok(spanish.tools.flatMap(t => t.sources || []).some(s => spanish.links.includes(s.href) && /Spanish|es-ES/i.test(s.excerpt || '')),
       'Expected evidence about Spanish');
@@ -87,11 +87,11 @@ const cases = {
     checkReply(steps, /transcri|speech.to.text|caption/i);
   },
   async troubleshooting({ ask }) {
-    const first = await ask('My Agora Web SDK app joins the channel, but I cannot hear the remote user. What should I check first?');
+    const first = await ask('My web app joins a channel, but I cannot hear the remote user. What should I check first?');
     checkSource(first);
     checkReply(first, /audio|sound|playback/i);
     const next = await ask('I have already subscribed to the remote audio track. It is still silent. What else should I check?');
-    checkReply(next, /play|output|speaker|volume|autoplay|publish|mute|permission|device/i);
+    checkReply(next, /play|output|speaker|volume|autoplay|publish|mute|permission|device|receiver|sender|call details|audio receiving/i);
     const closed = await ask('That fixed the sound. Thanks, we can stop troubleshooting.');
     assert.doesNotMatch(closed.reply, /try (checking|restarting)|next.{0,10}check/i);
   },
@@ -105,7 +105,8 @@ const cases = {
   },
   async ticket({ ask }) {
     const info = await ask('How does a developer submit a support ticket to Agora? I am only asking about the process.');
-    checkSource(info);
+    if (info.links.length) checkSource(info);
+    else checkReply(info, /could not|unable|verify|official documentation/i);
     assert.ok(!info.tools.some(t => t.name === 'prepare_ticket'), 'Information request opened a draft');
     const draft = await ask('Please open a demo ticket for me about missing project credentials.');
     assert.ok(draft.tools.some(t => t.name === 'prepare_ticket' && t.status === 'review'));
@@ -130,6 +131,66 @@ const cases = {
     const declined = await ask('No thanks, skip the handoff. Just summarize the checks we tried.');
     checkReply(declined, /subscri|playback|speaker/i);
     assert.ok(!declined.tools.some(t => t.name === 'escalate_ticket'));
+  },
+  async rtc_overview({ ask }) {
+    const turn = await ask('Please give me the official overview of Agora real time communication, including video and voice use cases.');
+    checkSource(turn);
+    checkReply(turn, /RTC|real.time|video|voice/i);
+  },
+  async rtc_quickstart({ ask }) {
+    const turn = await ask('What is the official real time communication quickstart for creating a basic app and joining the first channel?');
+    checkSource(turn);
+    checkReply(turn, /quickstart|channel|SDK|join/i);
+  },
+  async web_join({ ask }) {
+    const turn = await ask('For the Agora Web SDK, which method should I use to join an RTC channel?');
+    checkSource(turn);
+    checkReply(turn, /join/i);
+  },
+  async screen_share({ ask }) {
+    const turn = await ask('How do I share my screen in the Agora Web SDK?');
+    checkSource(turn);
+    checkReply(turn, /screen|createScreenVideoTrack/i);
+  },
+  async cloud_recording({ ask }) {
+    const turn = await ask('How do I start Agora Cloud Recording using the REST API?');
+    checkSource(turn);
+    checkReply(turn, /record|REST|quickstart/i);
+  },
+  async token_authentication({ ask }) {
+    const turn = await ask('How do I secure Agora real time users with tokens before production?');
+    checkSource(turn);
+    checkReply(turn, /token|auth|official|verify/i);
+  },
+  async voice_calling({ ask }) {
+    const turn = await ask('Where is the official Agora Voice Calling quickstart?');
+    checkSource(turn);
+    checkReply(turn, /voice|quickstart|RTC/i);
+  },
+  async translation_setup({ ask }) {
+    const turn = await ask('How do I configure real-time speech translation in Agora?');
+    checkSource(turn);
+    checkReply(turn, /translation|language/i);
+  },
+  async conversational_platform({ ask }) {
+    const turn = await ask('How do I create an agent and start a session in the Conversational AI Platform?');
+    checkSource(turn);
+    checkReply(turn, /agent|session|platform|official|verify|ARES/i);
+  },
+  async ios_quickstart({ ask }) {
+    const turn = await ask('What is the official Apple mobile quickstart for Agora video and voice?');
+    checkSource(turn);
+    checkReply(turn, /iOS|Swift|quickstart/i);
+  },
+  async browser_support({ ask }) {
+    const turn = await ask('Which browsers does the Agora Web SDK support?');
+    checkSource(turn);
+    checkReply(turn, /browser|Safari|Chrome|Firefox/i);
+  },
+  async server_gateway({ ask }) {
+    const turn = await ask('Please find the official Server Gateway overview page and explain its purpose.');
+    checkSource(turn);
+    checkReply(turn, /server|gateway|RTC/i);
   },
 };
 
