@@ -1,5 +1,6 @@
 'use client';
 
+import { observeRecipePreview } from '@/lib/recipe-embed';
 import { SessionTicket } from './SessionTicket';
 import { CircleCheck, Mic } from 'lucide-react';
 import { CustomerDesk, ReferenceCard } from './CustomerDesk';
@@ -409,7 +410,7 @@ function ScenarioShell({ ui, active, loading, error, disabled = false, onStart, 
     ? { ...ui.inspection, lifecycle: 'error', agentState: 'error', events: [...ui.inspection.events, { id: 'session-error', time: ui.inspection.startedAt ?? 0, kind: 'error', label: 'Session needs attention', detail: error }] }
     : ui.inspection;
   return (
-    <div className="demo-shell">
+    <div ref={active ? undefined : observeRecipePreview} className="demo-shell">
       <Dialog>
         <ScenarioIdentity
           scenario={scenario}
