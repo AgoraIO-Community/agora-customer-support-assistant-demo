@@ -607,6 +607,7 @@ button:disabled {
   text-underline-offset: 3px;
 }
 
+html[data-recipe-embed] .demo-use-case-request,
 html[data-recipe-embed] [data-recipe-build],
 html[data-recipe-embed] .demo-header-actions a[href^="https://recipes.agora.io/recipes/"] {
   display: none;
